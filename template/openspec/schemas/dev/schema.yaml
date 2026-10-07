@@ -1,0 +1,97 @@
+# The `dev` schema: the repository's own tooling — `packages/dev-*`, `scripts/**` and the repo checks.
+#
+# Owns: the dev domain (the gate, the checks, the roadmap tracker, the generators and hooks, the test harness).
+# Does not own anything a user can do, however close to the build it looks; that is `feature`. Does not own a
+# build, CI, dependency or documentation change outside the domain; that is `core`.
+#
+# `tooling` is required because it is the one thing a dev change must record and `core` has nowhere to put it:
+# the command surface before and after, the packages the change adds or removes, and the vocabulary it deletes.
+# `flows` sits before `specs`, `design` and `tasks`, and `verification` sits last — the same graph as the other
+# schemas, enforced by this file rather than by prose (ADR-012, ADR-023, ADR-046).
+name: dev
+version: 1
+description: A change to the repository's own tooling — a dev-* package, the gate, the checks or the tracker.
+artifacts:
+  - id: proposal
+    generates: proposal.md
+    description: Why this change exists, and which capability it moves.
+    template: proposal.md
+    instruction: |
+      State why in one or two sentences, then the observable change. Name the capability, the product note it
+      implements (usually `none`), and the migration this change is one step of.
+
+      Under `Touches`, list every path the change edits. A parallel wave plans from it.
+    requires: []
+  - id: flows
+    generates: flows.md
+    description: The behaviour map, written before any implementation exists.
+    template: flows.md
+    instruction: |
+      The flow barrier. A dev flow is a unit test over the tool's own logic, a fixture that pins a check, or
+      the gate step this change adds. A change that only moves code names the selection that proves the move
+      changed no finding.
+
+      `requires: []` on purpose: the failing check may land before the proposal is written.
+    requires: []
+  - id: specs
+    generates: specs/**/*.md
+    description: The requirement delta, as SHALL statements and four-hash scenarios.
+    template: spec.md
+    instruction: |
+      One file per capability at specs/<capability>/spec.md. A DELTA: openspec archive
+      folds it into openspec/specs/.
+
+      Every requirement SHALL have at least one `#### Scenario:` with exactly four hashes. A change that moves
+      a package without changing a rule writes the requirement the move holds, not a task list.
+    requires: [flows]
+  - id: design
+    generates: design.md
+    description: How, when the how is not obvious.
+    template: design.md
+    instruction: |
+      Create this when the change picks between real alternatives: a package boundary, a script kept as a shim
+      or renamed, a baseline that shrinks. Record what would reverse the choice.
+    requires: [flows]
+  - id: tooling
+    generates: tooling.md
+    description: The command surface before and after, the packages added or removed, the vocabulary deleted.
+    template: tooling.md
+    instruction: |
+      One row per command a caller types, before and after; every package the change adds or removes with its
+      layer and its caller; every name the change deletes. A change that moves no command surface is a `core`
+      change, not a `dev` one.
+    requires: [flows]
+  - id: tasks
+    generates: tasks.md
+    description: The ordered checklist, flow first.
+    template: tasks.md
+    instruction: |
+      Group under `## N.` headings, every task a `- [ ] X.Y` checkbox. Task 1.1 is the
+      barrier: write the check from flows.md, run it, paste the RED into verification.md.
+      A move that deletes files from `scripts/` also lowers its row in the baseline the check that guards the
+      domain reads, in the same change.
+    requires: [flows, specs]
+  - id: verification
+    generates: verification.md
+    description: The pasted RED and GREEN that close the change.
+    template: verification.md
+    instruction: |
+      Paste output, never a summary of output. Record which selection actually ran, and
+      name every check that did not. A run that was started and killed is unrun.
+
+      Then the `Handoff` section: status, files touched, gate, and what the integrator needs.
+      Last, the reviewer fills `Sign-off`: one row per done-when journey in brief.md, each with
+      its proof, then who signed, the date and the commit. `pnpm wave:land` refuses an unsigned change.
+    requires: [tasks, tooling]
+
+apply:
+  requires: [tasks]
+  tracks: tasks.md
+  instruction: |
+    Read flows.md, tooling.md and tasks.md. Work through pending tasks in order, marking each complete
+    as it lands. Stop at 1.1 until the RED is pasted into verification.md.
+
+    When applying as a delegated worker (a subagent in its own worktree): edit only the paths named in the
+    proposal's Touches; never write GOAL.md, the roadmap tracker output, other roadmap notes (your own `rm-` note's
+    status excepted), `openspec/specs/` or `AGENTS.md`; stop after the commit and fill in the Handoff. The
+    orchestrator archives, rebuilds the tracker and logs the wave.

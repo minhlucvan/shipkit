@@ -1,0 +1,55 @@
+{
+  "name": "@{{project}}/root",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "{{project}} \u2014 <one line: what this project is>.",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.8.1",
+  "scripts": {
+    "check": "tsx scripts/check.ts",
+    "check:list": "tsx scripts/check.ts --list",
+    "build:tracker": "tsx scripts/build-tracker.ts",
+    "run:roadmap": "tsx scripts/run-roadmap.ts",
+    "tracker:status": "tsx scripts/build-tracker.ts --status",
+    "tracker:wave": "tsx scripts/build-tracker.ts --wave",
+    "tracker:next": "tsx scripts/build-tracker.ts --next",
+    "product": "tsx scripts/product.ts",
+    "wave:start": "tsx scripts/wave.ts start",
+    "wave:land": "tsx scripts/wave.ts land",
+    "friction": "tsx scripts/friction.ts",
+    "folders": "tsx scripts/folders.ts",
+    "modules": "tsx scripts/modules.ts",
+    "sync:openspec-skills": "tsx scripts/sync-openspec-skills.ts",
+    "openspec": "OPENSPEC_TELEMETRY=0 openspec",
+    "verify:specs": "OPENSPEC_TELEMETRY=0 openspec validate --all --strict",
+    "verify": "tsx scripts/verify.ts",
+    "verify:changed": "tsx scripts/verify-changed.ts",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "turbo run typecheck && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e:gen": "pnpm -C e2e run bdd:gen",
+    "test:e2e": "pnpm -C e2e run test:e2e"
+  },
+  "dependencies": {
+    "@{{project}}/dev-checks": "workspace:*",
+    "@{{project}}/dev-core": "workspace:*",
+    "@{{project}}/dev-gate": "workspace:*",
+    "@{{project}}/dev-openspec": "workspace:*",
+    "@{{project}}/dev-tracker": "workspace:*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@fission-ai/openspec": "1.14.0",
+    "@types/node": "24.10.1",
+    "tsx": "4.23.15",
+    "turbo": "2.11.7",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11",
+    "yaml": "2.9.1"
+  }
+}

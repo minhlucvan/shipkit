@@ -1,0 +1,18 @@
+packages:
+  - apps/*
+  - packages/*
+  - bench
+  - plugins/*
+  - e2e
+
+# Shared versions live in one place; packages reference them as `catalog:` (docs/product/architecture/arch-monorepo.md).
+# Every version is exact — no `^`. A bump is its own `core` change.
+catalog:
+  yaml: 2.9.1
+  zod: 4.6.5
+
+# Install scripts are blocked by default; this is the short list that needs one.
+allowBuilds:
+  '@fission-ai/openspec': true
+  turbo: true
+  esbuild: true

@@ -1,0 +1,28 @@
+node_modules/
+.turbo/
+dist/
+.wrangler/
+# Local secret files, but not the committed example that names the keys without values.
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.tsbuildinfo
+coverage/
+e2e/reports/
+e2e/.features-gen/
+e2e/.tmp/
+reports/roadmap-run/
+renders/
+.DS_Store
+.scratch/
+
+# If the product-engineering workspace is its own git repository, ignore it from here and commit there instead.
+# docs/
+
+# Lane clones (docs/procedures/proc-parallel-wave.md): each is its own repository, never tracked here.
+workspaces/
+.worktrees/
+
+# A pnpm content-addressable store, if pnpm puts one at the root rather than under node_modules.
+.pnpm-store/

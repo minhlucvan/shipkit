@@ -1,0 +1,88 @@
+# The `core` schema: build, CI, tooling, dependencies, infra and docs.
+#
+# Does not own anything that changes what a user can do; that is a `feature` however small it
+# looks from the build side. `specs` is required because a build or CI rule is still a
+# requirement ("the gate fails on a layer violation" is a SHALL with a scenario). Set
+# `skip_specs: true` in the change's `.openspec.yaml` only when no requirement moves (a rename, a
+# comment, a bump), and say why in the proposal.
+name: core
+version: 1
+description: A build, CI, tooling, dependency, infrastructure or documentation change.
+artifacts:
+  - id: proposal
+    generates: proposal.md
+    description: Why this change exists, and which capability it moves.
+    template: proposal.md
+    instruction: |
+      State why in one or two sentences, then the observable change. Name the capability,
+      the product note it implements, and any sibling change this one depends on.
+
+      Under `Touches`, list every path the change edits. A parallel wave plans from it.
+    requires: []
+  - id: flows
+    generates: flows.md
+    description: The behaviour map, written before any implementation exists.
+    template: flows.md
+    instruction: |
+      The flow barrier. A core flow is a unit test over the tool's own logic, or the gate step this change adds. A line saying the change is not user-visible is a legitimate answer and still belongs here.
+
+      `requires: []` on purpose: the failing check may land before the proposal is written.
+    requires: []
+  - id: specs
+    generates: specs/**/*.md
+    description: The requirement delta, as SHALL statements and four-hash scenarios.
+    template: spec.md
+    instruction: |
+      One file per capability at specs/<capability>/spec.md. A DELTA: openspec archive
+      folds it into openspec/specs/.
+
+      Every requirement SHALL have at least one `#### Scenario:` with exactly four hashes.
+    requires: [flows]
+  - id: design
+    generates: design.md
+    description: How, when the how is not obvious.
+    template: design.md
+    instruction: |
+      Create this when the change picks between real alternatives: a tool, a runtime shape, a CI strategy. Record what would reverse the choice.
+    requires: [flows]
+  - id: tasks
+    generates: tasks.md
+    description: The ordered checklist, flow first.
+    template: tasks.md
+    instruction: |
+      Group under `## N.` headings, every task a `- [ ] X.Y` checkbox. Task 1.1 is the
+      barrier: write the check from flows.md, run it, paste the RED into verification.md.
+      A change that adds or changes a shape shared across packages makes its parse test in
+      `@{{project}}/contracts` the RED.
+    requires: [flows, specs]
+  - id: decision
+    generates: decision.md
+    description: The non-obvious choice, and what would reverse it.
+    template: decision.md
+    instruction: |
+      Create this when a real choice was made but is too small for an ADR. Say in the file which of the two it is.
+    requires: [flows]
+  - id: verification
+    generates: verification.md
+    description: The pasted RED and GREEN that close the change.
+    template: verification.md
+    instruction: |
+      Paste output, never a summary of output. Record which selection actually ran, and
+      name every check that did not. A run that was started and killed is unrun.
+
+      Then the `Handoff` section: status, files touched, gate, and what the integrator needs.
+      Last, the reviewer fills `Sign-off`: one row per done-when journey in brief.md, each with
+      its proof, then who signed, the date and the commit. `pnpm wave:land` refuses an unsigned change.
+    requires: [tasks]
+
+apply:
+  requires: [tasks]
+  tracks: tasks.md
+  instruction: |
+    Read flows.md and tasks.md. Work through pending tasks in order, marking each complete
+    as it lands. Stop at 1.1 until the RED is pasted into verification.md.
+
+    When applying as a delegated worker (a subagent in its own worktree): edit only the paths named in the
+    proposal's Touches; never write GOAL.md, the roadmap tracker output, other roadmap notes (your own `rm-` note's
+    status excepted), `openspec/specs/` or `AGENTS.md`; stop after the commit and fill in the Handoff. The
+    orchestrator archives, rebuilds the tracker and logs the wave.

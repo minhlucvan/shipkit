@@ -1,0 +1,86 @@
+# The `connector` schema: a source connector or agent adapter under plugins/**.
+#
+# A plugin turns a vendor's data into normalized events and depends on @{{project}}/contracts only.
+# Its flow is a contract test over recorded payloads, so `manifest` carries the fixtures.
+name: connector
+version: 1
+description: A source connector or agent adapter, its manifest, and the fixtures that prove its mapping.
+artifacts:
+  - id: proposal
+    generates: proposal.md
+    description: Why this change exists, and which capability it moves.
+    template: proposal.md
+    instruction: |
+      State why in one or two sentences, then the observable change. Name the capability,
+      the product note it implements, and any sibling change this one depends on.
+
+      Under `Touches`, list every path the change edits. A parallel wave plans from it.
+    requires: []
+  - id: flows
+    generates: flows.md
+    description: The behaviour map, written before any implementation exists.
+    template: flows.md
+    instruction: |
+      The flow barrier. A connector flow is a contract test: recorded vendor payloads in, exact normalized events out. Edge cases (pagination, deletion, missing cost) are fixtures too.
+
+      `requires: []` on purpose: the failing check may land before the proposal is written.
+    requires: []
+  - id: specs
+    generates: specs/**/*.md
+    description: The requirement delta, as SHALL statements and four-hash scenarios.
+    template: spec.md
+    instruction: |
+      One file per capability at specs/<capability>/spec.md. A DELTA: openspec archive
+      folds it into openspec/specs/.
+
+      Every requirement SHALL have at least one `#### Scenario:` with exactly four hashes.
+    requires: [flows]
+  - id: design
+    generates: design.md
+    description: How, when the how is not obvious.
+    template: design.md
+    instruction: |
+      Create this when the vendor forces a choice: polling vs webhook, how attribution is inferred, how cost is estimated.
+    requires: [flows]
+  - id: tasks
+    generates: tasks.md
+    description: The ordered checklist, flow first.
+    template: tasks.md
+    instruction: |
+      Group under `## N.` headings, every task a `- [ ] X.Y` checkbox. Task 1.1 is the
+      barrier: write the check from flows.md, run it, paste the RED into verification.md.
+      An event shape lands first: add it to
+      `@{{project}}/contracts` (one file per area, append to the barrel) with a parse test of a valid
+      and an invalid example, before any consumer is written.
+    requires: [flows, specs]
+  - id: manifest
+    generates: manifest.md
+    description: Source, scopes, events emitted, limits, and fixtures.
+    template: manifest.md
+    instruction: |
+      List every scope and the event that needs it. A scope no event uses is removed. A mapping with no fixture is untested. Each event is a shape defined once in `@{{project}}/contracts`; name it.
+    requires: [flows]
+  - id: verification
+    generates: verification.md
+    description: The pasted RED and GREEN that close the change.
+    template: verification.md
+    instruction: |
+      Paste output, never a summary of output. Record which selection actually ran, and
+      name every check that did not. A run that was started and killed is unrun.
+
+      Then the `Handoff` section: status, files touched, gate, and what the integrator needs.
+      Last, the reviewer fills `Sign-off`: one row per done-when journey in brief.md, each with
+      its proof, then who signed, the date and the commit. `pnpm wave:land` refuses an unsigned change.
+    requires: [tasks, manifest]
+
+apply:
+  requires: [tasks]
+  tracks: tasks.md
+  instruction: |
+    Read flows.md and tasks.md. Work through pending tasks in order, marking each complete
+    as it lands. Stop at 1.1 until the RED is pasted into verification.md.
+
+    When applying as a delegated worker (a subagent in its own worktree): edit only the paths named in the
+    proposal's Touches; never write GOAL.md, the roadmap tracker output, other roadmap notes (your own `rm-` note's
+    status excepted), `openspec/specs/` or `AGENTS.md`; stop after the commit and fill in the Handoff. The
+    orchestrator archives, rebuilds the tracker and logs the wave.

@@ -1,0 +1,20 @@
+{
+  "name": "@{{project}}/dev-tracker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "shipkit": {
+    "layer": "dev"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@{{project}}/dev-core": "workspace:*",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  }
+}

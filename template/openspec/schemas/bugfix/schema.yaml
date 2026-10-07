@@ -1,0 +1,79 @@
+# The `bugfix` schema: a defect whose cause is not obvious from the symptom.
+#
+# There is NO `specs` artifact, on purpose. Most defects change no requirement, and one that does
+# is not a bugfix: re-type it as `feature`, `connector` or `core`. A defect whose cause IS obvious
+# goes straight to a pull request with a test.
+name: bugfix
+version: 1
+description: A non-obvious defect, its reproduction, its root cause, and the test that pins it.
+artifacts:
+  - id: report
+    generates: report.md
+    description: The symptom, the reproduction, and the impact.
+    template: report.md
+    instruction: |
+      Write the symptom in the words of whoever observed it, then the smallest sequence that
+      reproduces it. "Cannot reproduce" is itself the finding, recorded here.
+    requires: []
+
+  - id: flows
+    generates: flows.md
+    description: The behaviour map, written before any implementation exists.
+    template: flows.md
+    instruction: |
+      The flow barrier. The flow IS the reproduction: the exact selection that shows the bug, failing. Run it and paste the RED into verification.md before touching the implementation.
+
+      `requires: []` on purpose: the failing check may land before the report is written.
+    requires: []
+
+  - id: tasks
+    generates: tasks.md
+    description: The ordered checklist, failing test first.
+    template: tasks.md
+    instruction: |
+      Task 1.1 is the barrier: reproduce in a test, run it, paste the RED. A defect between two
+      sides of a boundary is pinned first by a parse test in `@{{project}}/contracts`. Then the fix,
+      then the GREEN, then the blast-radius sweep.
+    requires: [flows]
+
+  - id: diagnosis
+    generates: diagnosis.md
+    description: The root cause, the evidence, and why no check caught it.
+    template: diagnosis.md
+    instruction: |
+      The mechanism, not the location. State which check should have failed and did not; if
+      none existed, that is the finding. Name the blast radius: other paths with the same mechanism.
+    requires: [flows]
+
+  - id: design
+    generates: design.md
+    description: How, when the how is not obvious.
+    template: design.md
+    instruction: |
+      Create this when more than one fix is plausible, or the fix moves a boundary.
+    requires: [diagnosis]
+
+  - id: verification
+    generates: verification.md
+    description: The pasted RED and GREEN that close the change.
+    template: verification.md
+    instruction: |
+      Paste output, never a summary of output. Record which selection actually ran, and
+      name every check that did not. A run that was started and killed is unrun.
+
+      Then the `Handoff` section: status, files touched, gate, and what the integrator needs.
+      Last, the reviewer fills `Sign-off`: one row per done-when journey in brief.md, each with
+      its proof, then who signed, the date and the commit. `pnpm wave:land` refuses an unsigned change.
+    requires: [tasks, diagnosis]
+
+apply:
+  requires: [tasks]
+  tracks: tasks.md
+  instruction: |
+    Read report.md, flows.md and diagnosis.md. Work through pending tasks in order. Stop at 1.1
+    until the reproduction is RED and pasted into verification.md.
+
+    When applying as a delegated worker (a subagent in its own worktree): edit only the paths named in the
+    proposal's Touches; never write GOAL.md, the roadmap tracker output, other roadmap notes (your own `rm-` note's
+    status excepted), `openspec/specs/` or `AGENTS.md`; stop after the commit and fill in the Handoff. The
+    orchestrator archives, rebuilds the tracker and logs the wave.

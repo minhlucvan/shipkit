@@ -1,0 +1,98 @@
+# The `feature` schema: user-visible or cross-package behaviour in apps/** and packages/**.
+#
+# Owns: routes, screens, domain logic, storage, metrics. Does not own plugins/** (that is
+# `connector`), defects (`bugfix`) or tooling (`core`).
+#
+# `flows` sits before `specs`, `design` and `tasks`, and `verification` sits last. That ordering
+# is enforced by this graph rather than by prose, which is the reason these schemas are local:
+# config.yaml `rules:` can advise but cannot make one artifact depend on another.
+#
+# `feature` is the config default. An omitted --schema pins it into the change at creation and it
+# stays pinned, so always pass --schema.
+name: feature
+version: 1
+description: A user-visible or cross-package change, with the contract it holds and the flow that proves it.
+artifacts:
+  - id: proposal
+    generates: proposal.md
+    description: Why this change exists, and which capability it moves.
+    template: proposal.md
+    instruction: |
+      State why in one or two sentences, then the observable change. Name the capability,
+      the product note it implements, and any sibling change this one depends on. A change
+      that spans more than one package or process either is the contract change (shapes, ports,
+      a conformance suite) or names it as a sibling it depends on.
+
+      Under `Touches`, list every path the change edits. A parallel wave plans from it.
+    requires: []
+  - id: flows
+    generates: flows.md
+    description: The behaviour map, written before any implementation exists.
+    template: flows.md
+    instruction: |
+      The flow barrier. A feature flow is usually a Gherkin journey for anything a person does in the UI, plus unit or worker tests for the logic and routes under it.
+
+
+      `requires: []` on purpose: the failing check may land before the proposal is written.
+    requires: []
+  - id: specs
+    generates: specs/**/*.md
+    description: The requirement delta, as SHALL statements and four-hash scenarios.
+    template: spec.md
+    instruction: |
+      One file per capability at specs/<capability>/spec.md. A DELTA: openspec archive
+      folds it into openspec/specs/.
+
+      Every requirement SHALL have at least one `#### Scenario:` with exactly four hashes.
+    requires: [flows]
+  - id: design
+    generates: design.md
+    description: How, when the how is not obvious.
+    template: design.md
+    instruction: |
+      Create this only when a real choice exists. One plausible implementation does not need a design document.
+    requires: [flows]
+  - id: tasks
+    generates: tasks.md
+    description: The ordered checklist, flow first.
+    template: tasks.md
+    instruction: |
+      Group under `## N.` headings, every task a `- [ ] X.Y` checkbox. Task 1.1 is the
+      barrier: write the check from flows.md, run it, paste the RED into verification.md.
+      A shape that crosses a package, process or runtime boundary lands first: add it to
+      `@{{project}}/contracts` (one file per area, append to the barrel) with a parse test of a valid
+      and an invalid example, before any consumer is written.
+    requires: [flows, specs]
+  - id: contract
+    generates: contract.md
+    description: What the package or route promises, and what it deliberately does not.
+    template: contract.md
+    instruction: |
+      One row per public export or route, the inputs a caller must guarantee, every observable
+      failure, and where any workspace or credential check lives. Under `Shared shapes` name each
+      shape this change adds or changes in `@{{project}}/contracts` and its consumers, or write `none`.
+    requires: [flows]
+  - id: verification
+    generates: verification.md
+    description: The pasted RED and GREEN that close the change.
+    template: verification.md
+    instruction: |
+      Paste output, never a summary of output. Record which selection actually ran, and
+      name every check that did not. A run that was started and killed is unrun.
+
+      Then the `Handoff` section: status, files touched, gate, and what the integrator needs.
+      Last, the reviewer fills `Sign-off`: one row per done-when journey in brief.md, each with
+      its proof, then who signed, the date and the commit. `pnpm wave:land` refuses an unsigned change.
+    requires: [tasks, contract]
+
+apply:
+  requires: [tasks]
+  tracks: tasks.md
+  instruction: |
+    Read flows.md and tasks.md. Work through pending tasks in order, marking each complete
+    as it lands. Stop at 1.1 until the RED is pasted into verification.md.
+
+    When applying as a delegated worker (a subagent in its own worktree): edit only the paths named in the
+    proposal's Touches; never write GOAL.md, the roadmap tracker output, other roadmap notes (your own `rm-` note's
+    status excepted), `openspec/specs/` or `AGENTS.md`; stop after the commit and fill in the Handoff. The
+    orchestrator archives, rebuilds the tracker and logs the wave.

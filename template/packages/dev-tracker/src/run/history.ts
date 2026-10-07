@@ -1,0 +1,154 @@
+import { read } from '@{{project}}/dev-core'
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { derive } from '../roadmap/derive'
+
+export const ARCHIVE = 'openspec/changes/archive'
+export const ARCHIVED_AT = `${ARCHIVE}/archived-at.json`
+
+/**
+ * When each archive was made, keyed by archive directory. Recorded once — backfilled from the archive commit for the
+ * archives that predate this file, written by `wave:land` for each new one — so a generated journal name never depends
+ * on the clock, and the same tree gives the same names before and after the archive commit.
+ */
+export function archivedAt(root: string): Record<string, string> {
+  const file = join(root, ARCHIVED_AT)
+  if (!existsSync(file)) return {}
+  try {
+    return JSON.parse(read(file)) as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+
+/** Add one archive time; a repeat is a no-op so a second `wave:land` does not move the name. */
+export function recordArchivedAt(root: string, dir: string, iso: string): void {
+  const times = archivedAt(root)
+  if (times[dir]) return
+  const file = join(root, ARCHIVED_AT)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${JSON.stringify({ ...times, [dir]: iso }, null, 2)}\n`)
+}
+
+export interface Archived {
+  id: string
+  date: string
+  dir: string
+  schema: string
+  queue: string
+  outcome: string
+  gate: string
+  commit: string
+  retro: string
+  unclear: string
+  surprises: string
+}
+
+const KINDS = ['Added', 'Changed', 'Fixed'] as const
+const kindOf = (schema: string): (typeof KINDS)[number] =>
+  schema === 'bugfix' ? 'Fixed' : schema === 'core' ? 'Changed' : 'Added'
+
+function section(text: string, heading: string): string {
+  const m = new RegExp(`^## ${heading}\\b[^\\n]*\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))`, 'm').exec(text)
+  return m?.[1] ?? ''
+}
+
+/** A one-line value from a `- **Label:** value` bullet; nothing for an unfilled `<placeholder>` or `none`. */
+function bullet(text: string, label: string): string {
+  const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const m = new RegExp(`^- \\*\\*${esc}:\\*\\*[ \\t]*([^\\n]*)`, 'm').exec(text)
+  const v = (m?.[1] ?? '')
+    .replace(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return v.startsWith('<') || /^none\.?$/i.test(v) ? '' : v
+}
+
+function retro(text: string): string {
+  const body = section(text, 'Retro')
+  if (/^\s*retro:\s*clean/im.test(body)) return 'clean'
+  const wrong = bullet(body, 'What went wrong or was reworked')
+  const cause = bullet(body, 'Root cause')
+  const fix = bullet(body, 'Fix applied, highest rung that fits')
+  if (!wrong) return ''
+  return `${wrong}${cause ? ` (${cause})` : ''}${fix ? ` → ${fix}` : ''}`
+}
+
+const queueKey = (q: string) => {
+  const m = /^([A-Za-z]+)(\d+)$/.exec(q)
+  return m ? `${m[1]}${(m[2] ?? '').padStart(4, '0')}` : ''
+}
+
+/** Every archived change, newest first: by date, then queue, then id. */
+export function archived(root: string): Archived[] {
+  const base = join(root, ARCHIVE)
+  if (!existsSync(base)) return []
+  const rows = new Map(derive(root).changes.map((c) => [c.change, c]))
+  const out: Archived[] = []
+  for (const dir of readdirSync(base)) {
+    const m = /^(\d{4}-\d{2}-\d{2})-(.+)$/.exec(dir)
+    if (!m) continue
+    const [, date = '', id = ''] = m
+    const file = (f: string) => (existsSync(join(base, dir, f)) ? read(join(base, dir, f)) : '')
+    const v = file('verification.md')
+    const handoff = section(v, 'Handoff')
+    const row = rows.get(id)
+    const schema = row?.schema ?? /^schema:\s*(\S+)/m.exec(file('.openspec.yaml'))?.[1] ?? ''
+    const unclear = [bullet(handoff, 'Unclear'), bullet(section(v, 'Retro'), 'Unclear')].filter(Boolean)
+    out.push({
+      id,
+      date,
+      dir,
+      schema,
+      queue: row?.queue ?? '',
+      outcome:
+        row?.delivers ||
+        section(file('proposal.md'), 'Why')
+          .trim()
+          .split(/(?<=\.)\s/)[0]
+          ?.replace(/\s+/g, ' ') ||
+        id,
+      gate: bullet(handoff, 'Gate'),
+      commit: bullet(section(v, 'Sign-off'), 'Commit').split(/\s/)[0] ?? '',
+      retro: retro(v),
+      unclear: [...new Set(unclear)].join('; '),
+      surprises: bullet(handoff, 'Surprises'),
+    })
+  }
+  return out.sort(
+    (a, b) =>
+      b.date.localeCompare(a.date) ||
+      queueKey(b.queue).localeCompare(queueKey(a.queue)) ||
+      b.id.localeCompare(a.id),
+  )
+}
+
+export const byMonth = (all: Archived[]) => {
+  const months = new Map<string, Archived[]>()
+  for (const a of all) months.set(a.date.slice(0, 7), [...(months.get(a.date.slice(0, 7)) ?? []), a])
+  return months
+}
+
+/** `CHANGELOG.md`: one line per archived change, newest first, by month and kind. Empty when nothing is archived. */
+export function changelog(root: string): string {
+  const months = byMonth(archived(root))
+  if (months.size === 0) return ''
+  const out = [
+    '# Changelog',
+    '',
+    'Generated by `pnpm build:tracker` from the archived changes. Do not edit. How each one went is in the [journal](docs/engineering/journal/index.md).',
+  ]
+  for (const [month, list] of months) {
+    out.push('', `## ${month}`)
+    for (const kind of KINDS) {
+      const of = list.filter((a) => kindOf(a.schema) === kind)
+      if (of.length === 0) continue
+      out.push('', `### ${kind}`, '')
+      for (const a of of)
+        out.push(
+          `- \`${a.id}\`${a.queue ? ` · ${a.queue}` : ''} — ${a.outcome}${a.commit ? ` · \`${a.commit}\`` : ''} · [archive](${ARCHIVE}/${a.dir})`,
+        )
+    }
+  }
+  return `${out.join('\n')}\n`
+}
