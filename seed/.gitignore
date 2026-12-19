@@ -2,6 +2,8 @@ node_modules/
 .DS_Store
 .env
 .env.*
-.kit/state/
-.claude/settings.local.json
-repos/
+/.kit/state/
+/.claude/settings.local.json
+/repos/
+# the kit's own folders are always tracked, even when a global gitignore names them (build/, dist/)
+!/.claude/skills/build/

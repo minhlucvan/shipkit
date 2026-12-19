@@ -1,0 +1,7 @@
+{
+  "commands": [],
+  "app": {
+    "start": "\"$KIT_TEAM/kit\" serve . $PORT",
+    "url": "http://localhost:4200"
+  }
+}

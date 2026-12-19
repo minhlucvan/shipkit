@@ -2,6 +2,15 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.7.1 (2026-12-20)
+
+- **Fixed: two kit folders never reached git.** The build skill (`.claude/skills/build/`) was hidden by a common
+  global gitignore line, `build/`. The repo templates (`.kit/repos/`) were hidden by the kit's own unanchored
+  `repos/` line. A clone of shipkit lacked both, and team folders never committed them.
+- `.gitignore` lines are anchored to the top folder, and the build skill is always tracked. `--update` repairs an
+  existing project's `.gitignore` and commits the files it had missed.
+- A test fails if any file of the kit is ignored by git, so this cannot happen again.
+
 ## 2.7.0 (2026-12-20)
 
 Every project starts like a studio engagement: the team understands the owner, researches, proposes once, and then

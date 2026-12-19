@@ -1,0 +1,100 @@
+{
+  "roots": [
+    "app"
+  ],
+  "layers": [
+    {
+      "name": "contracts",
+      "path": "app/contracts",
+      "may": [],
+      "owns": "types, schemas and event shapes: the one home of every shared fact"
+    },
+    {
+      "name": "core",
+      "path": "app/core",
+      "may": [
+        "contracts"
+      ],
+      "owns": "the product's rules, pure: no network, disk, environment or other I/O"
+    },
+    {
+      "name": "adapters",
+      "path": "app/adapters",
+      "may": [
+        "contracts",
+        "core"
+      ],
+      "owns": "I/O: database, files, external APIs, the clock"
+    },
+    {
+      "name": "surfaces",
+      "path": "app/surfaces",
+      "may": [
+        "contracts",
+        "core",
+        "adapters"
+      ],
+      "owns": "UI, API routes, CLI: thin, they compose and hold no rules"
+    }
+  ],
+  "aliases": {
+    "@app/": "app/",
+    "app.": "app/"
+  },
+  "pure": {
+    "app/core": {
+      "imports": [
+        "fs",
+        "node:fs",
+        "fs/promises",
+        "node:fs/promises",
+        "http",
+        "node:http",
+        "https",
+        "node:https",
+        "net",
+        "node:net",
+        "child_process",
+        "node:child_process",
+        "os",
+        "subprocess",
+        "socket",
+        "requests",
+        "httpx",
+        "sqlite3"
+      ],
+      "tokens": [
+        "process.env",
+        "os.environ",
+        "fetch("
+      ]
+    },
+    "app/contracts": {
+      "imports": [
+        "fs",
+        "node:fs",
+        "http",
+        "node:http",
+        "https",
+        "node:https",
+        "child_process",
+        "node:child_process",
+        "subprocess",
+        "requests",
+        "httpx"
+      ],
+      "tokens": [
+        "process.env",
+        "os.environ",
+        "fetch("
+      ]
+    }
+  },
+  "maxLines": {
+    "default": 400,
+    "app/surfaces": 150
+  },
+  "exemplars": {},
+  "exceptions": [],
+  "commands": []
+}

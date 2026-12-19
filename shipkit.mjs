@@ -302,8 +302,14 @@ export async function update(dir) {
   differ.push('CLAUDE.md (compare by hand: it holds project text)');
   const gi = path.join(target, '.gitignore');
   const g = fs.existsSync(gi) ? fs.readFileSync(gi, 'utf8') : '';
-  const want = ['.kit/state/', 'repos/'].filter((x) => !g.split('\n').includes(x));
-  if (want.length) fs.appendFileSync(gi, `${g && !g.endsWith('\n') ? '\n' : ''}${want.join('\n')}\n`);
+  // anchored to the top: an unanchored "repos/" also hid .kit/repos/, and a global "build/" hid the build skill
+  const lines = g.split('\n').filter((l, i, all) => l || i < all.length - 1).map((l) => ({ 'repos/': '/repos/', '.kit/state/': '/.kit/state/' })[l] || l);
+  const want = ['/.kit/state/', '/repos/', '!/.claude/skills/build/'].filter((x) => !lines.includes(x));
+  const fixed = `${[...lines, ...want].join('\n')}\n`;
+  if (fixed !== g) {
+    fs.writeFileSync(gi, fixed);
+    replaced.push('.gitignore (anchored, so .kit/repos/ and the build skill are tracked)');
+  }
   // the agents' tool limits are the kit's and always apply (team/config.json only adds); old unanchored copies go
   const cp = path.join(target, 'team/config.json');
   const conf = readJson(cp);

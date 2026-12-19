@@ -21,6 +21,8 @@ for (const pack of ['node', 'python']) {
     assert.match(execFileSync('git', ['log', '--oneline'], { cwd: dir, encoding: 'utf8' }), /the team folder, from shipkit/);
     assert.match(execFileSync('git', ['log', '--oneline'], { cwd: path.join(dir, 'repos/app'), encoding: 'utf8' }), /start from shipkit/);
     assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }), '', 'repos/ is not the team folder\'s to track');
+    const tracked = execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' });
+    for (const f of ['.claude/skills/build/SKILL.md', '.kit/repos/code/rules.json']) assert.ok(tracked.includes(f), `${f} is committed, whatever a global gitignore says`);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'team/repos.json'), 'utf8')), { app: { kind: 'code', path: 'repos/app' } });
     assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'team/rules/app.json'), 'utf8')).commands.length);
     const s = JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8'));
@@ -109,4 +111,10 @@ test('update replaces the kit, anchors old deny rules, removes retired files, an
   assert.ok(deny.includes('Edit(/.kit/**)') && deny.includes('Bash(rm -rf *)'), 'the anchored ones and the project\'s own stay');
   assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }), '', 'the update commits itself');
   assert.equal(kit(dir, 'check').status, 0);
+});
+
+test('no file of the kit is ignored by git, in this repo or by a global gitignore', () => {
+  const root = REPO;
+  const files = execFileSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--', 'seed', 'packs'], { cwd: root, encoding: 'utf8' }).split('\n').filter((f) => f && !/node_modules|\.DS_Store|__pycache__/.test(f));
+  assert.deepEqual(files, [], 'these kit files would never reach GitHub');
 });
