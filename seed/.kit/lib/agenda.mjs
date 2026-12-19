@@ -14,7 +14,7 @@ import * as judge from './judge.mjs';
 import * as quality from './quality.mjs';
 import { apps } from './app.mjs';
 import * as ledger from './ledger.mjs';
-import * as operating from './operating.mjs';
+import * as kickoff from './kickoff.mjs';
 import * as outbox from './outbox.mjs';
 import * as repos from './repos.mjs';
 import * as vault from './vault.mjs';
@@ -50,12 +50,11 @@ export function build({ loop = '' } = {}) {
   for (const r of repos.list().filter((x) => x.linked && x.kind === 'code' && !map.includes(`repos/${x.name}`))) {
     rows.push({ p: 1, kind: 'learn', what: `repo ${r.name} was linked and the team has not learned it yet`, why: 'changing code you have not mapped is how regressions start', cmd: `/learn ${r.name}` });
   }
+  // every project starts with a kickoff: the owner's interview, research, directions, architecture, the team; one sign-off
   const vision = file('product', 'vision.md');
-  if (!fs.existsSync(vision) || /<[^>\n]+>/.test(fs.readFileSync(vision, 'utf8'))) {
+  if (!fs.existsSync(file('product', 'brief.md')) && (!fs.existsSync(vision) || /<[^>\n]+>/.test(fs.readFileSync(vision, 'utf8')))) {
     rows.push({ p: 1, kind: 'vision', what: 'product/vision.md is still the template', why: 'nothing can be built before the owner gives the idea', cmd: 'log the cycle as quiet: "waiting for the idea in /ask"' });
-  }
-  // the lead designs how this project's team works, once the owner has given the idea
-  else rows.push(...operating.tasks());
+  } else rows.push(...kickoff.tasks(bets.all()));
   const users = bets.all().filter((x) => bets.ACTIVE.includes(x.stage) && ['new', 'change'].includes(x.ui));
   if (users.length && quality.problem()) rows.push({ p: 1, kind: 'quality', what: quality.problem(), why: `${users[0].id} is built for users, and nothing says how this product is judged`, cmd: '/design: write product/quality.md (the hardest user, the method, the dimensions); the player scores by it' });
   for (const b of bets.all().filter((x) => bets.IN_PROGRESS.includes(x.stage))) {
@@ -78,7 +77,7 @@ export function build({ loop = '' } = {}) {
   // the team proposes too: ideas nobody asked for that fit the vision, at most three, each with evidence
   const lastPitch = outbox.all().filter((r) => r.kind === 'opportunities').map((r) => r.ts).sort().at(-1);
   const pitchDays = lastPitch ? (Date.now() - Date.parse(lastPitch)) / 86400000 : Infinity;
-  if (ledger.cycles().length > 0 && pitchDays >= (c.opportunitiesDays ?? 7) && !operating.problem()) {
+  if (ledger.cycles().length > 0 && pitchDays >= (c.opportunitiesDays ?? 7) && kickoff.signedOff(bets.all())) {
     rows.push({ p: 3, kind: 'propose', what: 'the opportunities pack: ideas the team found that fit the vision', why: Number.isFinite(pitchDays) ? `last one ${Math.floor(pitchDays)} days ago` : 'never sent', cmd: '/research: look at vision gaps, the player\'s findings, users\' words and rivals; skip ideas passed before without new evidence; write team/packs/opportunities-<date>.md (each idea an option, with evidence), then ./kit outbox add "Opportunities" --kind opportunities --pack ... --option "explore 1" ... --recommend ...' });
   }
   const first = ledger.cycles()[0];
@@ -96,7 +95,7 @@ export function build({ loop = '' } = {}) {
   return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', spentToday: spent };
 }
 
-const PROTECTED = ['CLAUDE.md', 'team/config.json', 'team/repos.json', 'product/vision.md', 'product/users.md', 'product/non-goals.md', '.claude/settings.json'];
+const PROTECTED = ['CLAUDE.md', 'team/config.json', 'team/repos.json', 'product/brief.md', 'product/vision.md', 'product/users.md', 'product/non-goals.md', '.claude/settings.json'];
 
 /** Owner files and kit config with uncommitted edits: the loop must not build on a change nobody committed. */
 export function protectedEdits() {

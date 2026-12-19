@@ -1,7 +1,6 @@
 # How we work on {{title}}
 
-<!-- written by the lead for this project; the owner reviews it once, and the lead adapts it as the work teaches -->
-Owner review: <the outbox id of the "How we will work" request, once filed>
+<!-- written by the lead for this project; the owner signs it off in the kickoff, and the lead adapts it as the work teaches -->
 
 ## The project
 

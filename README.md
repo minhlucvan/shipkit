@@ -12,11 +12,12 @@ node shipkit.mjs ../pipes --name pipes --pack node
 Then open `../pipes` in [Claude Code](https://claude.com/claude-code) and type:
 
 ```
-/ask here is my idea: a pipe puzzle game for phones, ten levels, playable offline
+/ask interview me
 /loop /lead
 ```
 
-That's it. The team takes it from there.
+`/ask` interviews you for about fifteen minutes about your idea. The team then researches, comes back with one
+proposal (directions, architecture, the team, milestone 1 and its cost), and once you sign it off, runs on its own.
 
 ---
 
@@ -59,7 +60,16 @@ flowchart LR
 | **Make** | researches, designs and builds, bringing in specialists (an art director, a level designer, an API architect…) for their stage | scores its own work |
 | **Play** | plays each new build as the hardest user and scores it against your bar | sees the code or edits anything |
 
-A piece of work moves through stages, and `./kit` refuses to move it until each gate passes:
+Every project starts the way a good software studio starts an engagement:
+
+```
+interview → research → directions + architecture → the team and how it works → one proposal → sign-off → delivery
+ └ you, 15 min                                                                   └ you: go with A?
+```
+
+You bring the idea and the vision. The team holds everything else: it researches your users, rivals and domain into
+a knowledge base, so it knows the product in more detail than you need to, and `/ask` answers your questions from it.
+After the sign-off, each piece of work moves through stages, and `./kit` refuses to move it until each gate passes:
 
 ```
 idea → discovery → concepts → build → play rounds → delivery → after launch
@@ -70,7 +80,8 @@ idea → discovery → concepts → build → play rounds → delivery → after
 
 | You decide | The team decides |
 |---|---|
-| whether a large idea is worth exploring | the stack, architecture and file layout |
+| the kickoff proposal, once: which direction, milestone 1, its cost | the stack, architecture and file layout |
+| whether a large idea is worth exploring | the users, rivals and domain research behind every choice |
 | which direction, from 2–3 options with images or prototypes | how to split, sequence and test the work |
 | whether a delivered feature is good enough | which specialists to bring in |
 | which of the team's own proposals to explore (at most 3 a week) | fixing what the checker found |

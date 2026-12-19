@@ -2,6 +2,27 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.7.0 (2026-12-20)
+
+Every project starts like a studio engagement: the team understands the owner, researches, proposes once, and then
+runs on its own.
+
+- **The interview.** `/ask interview me` asks the owner one question at a time (the idea, users, success, must and
+  must not, constraints, taste, what they decide) and writes `product/brief.md` in their words, with the vision,
+  users and non-goals. "I don't know" becomes an open question for the research.
+- **The kickoff.** `./kit kickoff` tracks research, directions, architecture, the team and the proposal. The
+  agenda gives each loop its next phase. The lead staffs the discovery with specialists, and `/research kickoff`
+  and `/design kickoff` say what each phase leaves.
+- **One sign-off.** The proposal is a `kickoff` review pack: directions as options, the team's pick, the
+  architecture, the team and how it works, and milestone 1 with its cost. It replaces the separate "How we will
+  work" request. Nothing reaches building before it is signed off, and the portal shows the kickoff while it runs.
+- **The team knows the product better than the owner.** The vault gets `user` and `rival` notes. The research
+  phase is not done until the vault holds at least 2 user, 3 rival, 1 domain and 5 source notes, and `/ask`
+  answers the owner's product questions from it.
+- From `--update`: the new commands, skills and note templates. Existing projects have no `product/brief.md`, so
+  they are not held at a kickoff; a project that wants one copies `product/brief.md` from the kit and runs
+  `/ask interview me`.
+
 ## 2.6.1 (2026-12-20)
 
 - Documentation: a new README, and guides in `docs/` (getting started, working with your team, how it works,

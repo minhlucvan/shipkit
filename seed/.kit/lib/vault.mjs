@@ -13,6 +13,8 @@ export const TYPES = {
   map: { dir: '.', why: 'where things live; how to run, test and ship (one note: map.md)' },
   area: { dir: 'areas', why: 'one part of the code or product: what it does, its rules, its traps' },
   decision: { dir: 'decisions', why: 'a choice that outlives a bet: context, decision, consequences' },
+  user: { dir: 'users', why: 'one kind of user, from evidence: who, their job to be done, today\'s cost, their own words' },
+  rival: { dir: 'rivals', why: 'a product users could choose instead: price, what users praise and hate, where we beat it' },
   domain: { dir: 'domain', why: 'a rule of the business or of a customer that the code must respect' },
   source: { dir: 'sources', why: 'the digest of a ticket, thread, email or document, linked to the original' },
 };

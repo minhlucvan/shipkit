@@ -1,6 +1,6 @@
 ---
 name: lead
-description: The lead loop the owner runs, `/loop /lead`. It designs how this project's team works (team/operating-model.md: the specialists, the sessions, the workflow, which decisions go to the owner), files it for the owner's one review, then starts two sub-sessions, make (implements, `/loop /cycle`) and play (quality control, `/loop /play`), decides for each whether it uses subagents, watches both, steers them, restarts one that goes quiet, and paces itself. Use for "/loop /lead", "/lead", "run the team".
+description: The lead loop the owner runs, `/loop /lead`. It runs the kickoff (the owner's interview, research, directions, architecture, the team and how it works, one proposal the owner signs off), then starts two sub-sessions, make (implements, `/loop /cycle`) and play (quality control, `/loop /play`), decides for each whether it uses subagents, watches both, steers them, restarts one that goes quiet, and paces itself. Use for "/loop /lead", "/lead", "run the team".
 ---
 
 # /lead: one loop that runs make and play
@@ -20,28 +20,36 @@ ask them how to staff, split, sequence, build or test: decide, write the reason 
   scores it against the owner's bar (`/loop /play`, role play). Never builds, and cannot see the code.
 - Work reaches the owner only when play scores every dimension at the bar.
 
-## Design how we work (once the vision exists, and whenever the work outgrows it)
+## The kickoff (once, before anything is built)
 
-The agenda asks for `team/operating-model.md` (start from `.kit/templates/operating-model.md`). Write it for this
-project, not a generic one; read product/vision.md, users.md and quality.md first:
-1. **The team.** The specialists this product needs and no more: for a game perhaps an art director and a level
-   designer, for an app a UX researcher and an API architect, for a document an editor and a fact checker. Create
-   each with `./kit agent new NAME --description "Use when ..." --tools ...` and write its job, method, hand-over
-   and never-list as a senior person in that role would. The maker brings them in for their stage.
-2. **Sessions.** make and play are standing; add none unless a stream of work truly runs apart (then say why).
-   For each: subagents or not, and how often it ticks.
-3. **The workflow.** The stages a ticket goes through here, what leaves each, its exit test, and the prototype
-   level each decision needs (images, mockups, clickable, playable, built). Small fixes skip the early stages.
-4. **What we ask the owner.** Only what is theirs: is this worth exploring, which direction (as a review pack of
-   options side by side, with your pick), is it good (the delivery), and money, risk or anything irreversible.
-   Each arrives as an outbox request with options and a recommendation, never as an open question.
-5. **The team proposes too.** Where ideas that nobody asked for come from (vision gaps, play findings, users'
-   words, rivals), and how many a week reach the owner: at most three, each with evidence.
-
-Then file it once: the outbox command the agenda shows, a `direction` with "work this way" recommended. Do not
-wait for the answer: the team works by it meanwhile, and the owner's "change: ..." is the next edit. After that,
-change it yourself when the work teaches you (a stage that only adds cost, a missing specialist, a loop that
-should split), log why, and go back to the owner only if it changes what they are asked.
+Every project starts as a studio engagement starts: understand the client, research, propose once, then deliver.
+`./kit kickoff` shows the phases and the agenda gives each loop its next one; nothing reaches building before the
+owner signs the proposal off (`./kit bet advance` refuses).
+1. **Interview.** Until `product/brief.md` is written, ask the owner once (PushNotification and your reply): "run
+   `/ask interview me`, about fifteen minutes". Start no loop that would only wait; make logs quiet.
+2. **Staff the kickoff.** Read the brief, then decide who does the discovery: for most products an analyst (users,
+   market, rivals) and an architect; add a designer for a product people look at. Create them with
+   `./kit agent new NAME --description "Use when ..."` and start make; it runs research, directions and
+   architecture with them (`/research kickoff`, `/design kickoff`), sources in the vault, decisions as notes.
+3. **Design the team and how it works**, from the brief and the research: `team/operating-model.md` (start from
+   `.kit/templates/operating-model.md`), written for this project, not a generic one:
+   - **The team.** The specialists this product needs and no more (a game: an art director and a level designer;
+     an app: a UX researcher and an API architect; a document: an editor and a fact checker), each with its job,
+     method, hand-over and never-list as a senior person in that role would write them.
+   - **Sessions.** make and play are standing; add none unless a stream of work truly runs apart (say why). For
+     each: subagents or not, and how often it ticks.
+   - **The workflow.** The stages a ticket goes through here, what leaves each, its exit test, and the prototype
+     level each decision needs (images, mockups, clickable, playable). Small fixes skip the early stages.
+   - **What we ask the owner.** Only what is theirs, and what the brief says they want to decide.
+   - **The team proposes too.** Where its own ideas come from, and at most three a week, each with evidence.
+4. **The proposal**, one review pack, `team/packs/kickoff.md`: the ask (sign this off), the problem (the brief in
+   three lines), the evidence (the research), the directions as the options, our pick with the architecture and the
+   team, the cost, and **Milestone 1**: what the owner will get, when, how they will try it, what it costs. File it
+   with the command the agenda shows. While it waits, make prototypes the recommended direction; nothing more.
+5. **On the sign-off**, apply it: their direction (and their "change: ..." words) into directions.md and a vault
+   decision note, milestone 1 as bets, then run. From here the owner hears from you only what the policy lists.
+   Change the operating model yourself when the work teaches you (a stage that only adds cost, a missing
+   specialist), log why, and go back to the owner only if it changes what they are asked.
 
 ## Start (first tick, and whenever a loop is down)
 

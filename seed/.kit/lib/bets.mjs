@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import * as inbox from './inbox.mjs';
 import * as ledger from './ledger.mjs';
+import * as kickoff from './kickoff.mjs';
 import * as outbox from './outbox.mjs';
 import * as quality from './quality.mjs';
 import { apps } from './app.mjs';
@@ -214,6 +215,7 @@ export function blockers(b, { checkGreen, floor, doneWhen, code = '', dirty = []
   }
   if (next === 'building') {
     const c = config();
+    if (!kickoff.signedOff(all())) why.push(`the kickoff is not signed off (${kickoff.status(all()).signoff}): research, references and prototypes only until then; ./kit kickoff shows what is left`);
     if (b.ui === 'new' && c.previewUi !== 'never' && !['approved', 'answered'].includes(outbox.decisionFor(b.id, 'concepts'))) {
       const d = outbox.decisionFor(b.id, 'preview');
       if (d === 'denied') why.push('the owner asked for changes to the screens: redesign with their note, then preview again');

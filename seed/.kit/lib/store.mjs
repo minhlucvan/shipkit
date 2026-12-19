@@ -120,7 +120,7 @@ export const DEFAULT_CONFIG = {
     model: '',
     disallowedTools: [
       'Bash(./kit outbox approve *)', 'Bash(./kit outbox deny *)', 'Bash(./kit outbox answer *)',
-      'Edit(/product/vision.md)', 'Edit(/product/users.md)',
+      'Edit(/product/brief.md)', 'Edit(/product/vision.md)', 'Edit(/product/users.md)',
       'Edit(/product/non-goals.md)', 'Edit(/team/ledger/**)', 'Bash(./kit judge record *)',
       'Edit(/team/config.json)', 'Edit(/team/repos.json)', 'Edit(/team/bets/**)', 'Edit(/.kit/**)', 'Edit(/kit)',
       'Bash(./kit check --adopt*)', 'Bash(./kit cost log *)', 'Bash(./kit repo link *)',

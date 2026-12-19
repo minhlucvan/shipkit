@@ -10,7 +10,7 @@ const SECRET = /^\.env(\.[\w.-]+)?$/;
 const SECRET_IN_CMD = /(^|[\s'"=<>/])\.env(\.[\w.-]+)?($|[\s'";|&)])/;
 const PROTECTED = [/^team\/ledger\//, /^team\/bets\//, /^\.kit\/(?!state\/)/, /^kit$/, /^team\/(config|repos)\.json$/, /^\.claude\/settings(\.local)?\.json$/];
 // The owner's files: in an open session the harness asks the owner (settings "ask"); an unattended run never edits them.
-const OWNER = /^product\/(vision|users|non-goals)\.md$/;
+const OWNER = /^product\/(brief|vision|users|non-goals)\.md$/;
 const unattended = () => Boolean(process.env.KIT_RUN || process.env.KIT_JUDGE_RUN || process.env.KIT_WORKER);
 const OWNER_ONLY = /\boutbox\s+(approve|deny|answer)\b|\brepo\s+link\b/;
 // Paths are matched from the project root only ("./team/ledger/", not "seed/team/ledger/"), so a project that develops

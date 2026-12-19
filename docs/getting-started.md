@@ -41,19 +41,22 @@ pipes/
 
 You will mostly read `product/` and the portal. Everything in `team/` is the team's.
 
-## 3. Give your idea
+## 3. The interview
 
 Open the folder in Claude Code and talk to `/ask`, your assistant:
 
 ```
-/ask here is my idea: a pipe puzzle game for phones. Rotate tiles so the water reaches the drain before the
-timer runs out. Ten levels that get harder, playable offline, with a look that feels handmade, not like a
-template. Good means my friends play all ten levels without me explaining anything.
+/ask interview me
 ```
 
-`/ask` turns your words into `product/vision.md`, shows it to you, and saves it when you say yes. Claude Code also
-asks your permission before it writes. Say what good looks like in your own words. The team builds its quality bar
-from them.
+Like a studio's first meeting with a client, it asks one question at a time for about fifteen minutes: the idea,
+who it is for, what they do today, what success looks like, what it must and must not do, your budget, deadline and
+devices, three products you love and one you dislike, and what you want to decide yourself. "I don't know" is a fine
+answer: it becomes a question for the team's research. You bring the idea and the vision. The team finds the rest.
+
+`/ask` plays it back as `product/brief.md` in your words, and saves it with `vision.md`, `users.md` and
+`non-goals.md` when you say yes. Claude Code also asks your permission before it writes. Already know exactly what
+you want? Say it in one go (`/ask interview me: here is my idea…`) and it only asks what is missing.
 
 Not sure what you want yet? Ask for help first:
 
@@ -84,14 +87,17 @@ In a **new** session in the same folder:
 
 What happens next:
 
-1. **The lead designs how this project will be run**: which specialists it needs (for a game, perhaps an art
-   director and a level designer), which sessions run, and the stages work goes through. It writes this to
-   `team/operating-model.md` and sends it to you once, as *"How we will work"*. The team does not wait for your
-   answer; reply when you like with "work this way" or "change: …".
-2. **It asks to start two sessions**, **make** and **play**. In the desktop app you see a card for each: click
-   **New session**. In a terminal it runs them as subagents instead.
-3. **Make researches and designs.** For anything with new screens, you get a *"Which direction?"* review pack with
-   two or three options, mockups or a playable prototype, and the team's pick.
+1. **The kickoff.** The lead staffs a discovery (an analyst, an architect, a designer if people will look at it)
+   and starts the **make** and **play** sessions. In the desktop app you see a card for each: click **New
+   session**. In a terminal it runs them as subagents instead. Make researches your users, rivals and domain into
+   the team's knowledge base, then drafts two or three directions (with images or a prototype) and an
+   architecture. The lead designs the team and how it will work on *this* product.
+2. **One proposal.** You get the *Kickoff* review pack: the directions side by side, the team's pick, how it will
+   be built, the team and its way of working, and **milestone 1**: what you will get, when, and what it costs.
+   Answer `/ask R-… go with A`, or `change: …`. Nothing is built before you sign it off. (`./kit kickoff` shows
+   where the kickoff is.)
+3. **The team runs on its own.** Milestone 1 becomes tickets. For anything large or with new screens, you may get a
+   *"Which direction?"* pack later. Nothing else needs you.
 4. **Make builds; play plays.** Every new build is played as the hardest user and scored. Make fixes the worst
    findings first. This repeats until every score reaches your bar. You see none of it unless you look.
 5. **You get a delivery**: *"Ready to try"*, with how to open it and the checker's evidence.

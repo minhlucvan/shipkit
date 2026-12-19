@@ -9,13 +9,14 @@ import path from 'node:path';
 import * as bets from './bets.mjs';
 import * as judge from './judge.mjs';
 import * as ledger from './ledger.mjs';
+import * as kickoff from './kickoff.mjs';
 import * as operating from './operating.mjs';
 import * as outbox from './outbox.mjs';
 import { agents } from './grow.mjs';
 import { config, file, usd } from './store.mjs';
 
 export const SECTIONS = ['The ask', 'Problem', 'Evidence', 'Options', 'Recommendation', 'Cost'];
-export const NEEDS_PACK = ['discovery', 'concepts', 'opportunities'];
+export const NEEDS_PACK = ['kickoff', 'discovery', 'concepts', 'opportunities'];
 export const DIR = '.kit/state/portal';
 
 const section = (t, h) => (t.split(/^## /m).find((x) => x.toLowerCase().startsWith(h.toLowerCase())) || '').slice(h.length);
@@ -133,6 +134,7 @@ export function portal() {
 <h1>${esc(name)}</h1>
 <h2>Waiting for you (${open.length})</h2>
 ${open.length ? open.map((r) => `<div class="card ask"><b><a href="${esc(r.id)}.html">${esc(r.title)}</a></b> <span class="pill">${esc(r.kind)}</span><br>${r.recommend ? `The team recommends: <b>${esc(r.recommend)}</b><br>` : ''}<span class="mute">${answerHow(r)}</span></div>`).join('') : '<p class="mute">Nothing: the team is working.</p>'}
+${(() => { const k = kickoff.status(bets.all()); return k.done ? '' : `<h2>Kickoff</h2><p>${k.phases.map((p) => `${p.problem ? '·' : '✓'} ${esc(p.key)}`).join(' &nbsp; ')} &nbsp; ${esc(k.signoff)}</p>`; })()}
 <h2>The team now</h2>
 <div class="scroll"><table><tr><th>Loop</th><th>Last tick</th><th>Said</th></tr>${st.map((s) => `<tr><td>${esc(s.loop)}</td><td>${s.minutes == null ? 'never' : `${s.minutes} min ago`}</td><td>${esc(s.note || '')}</td></tr>`).join('')}</table></div>
 <p class="mute">${model ? '<a href="operating-model.html">How we work on this project</a> · ' : ''}specialists: ${esc(agents().join(', ') || 'none yet')}</p>

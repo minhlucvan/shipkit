@@ -357,27 +357,20 @@ test('under /lead the play session is a player: it cannot read the code, the des
   assert.throws(() => ledger.logCycle({ note: 'x', loop: 'other' }), /--loop must be/);
 });
 
-test('the lead designs the operating model and the specialists; the owner reviews it once', async () => {
+test('the lead designs the operating model and the specialists', async () => {
   const operating = await lib('operating');
   const grow = await lib('grow');
-  const outbox = await lib('outbox');
   const op = path.join(tmp, 'team/operating-model.md');
-  assert.match(operating.tasks()[0].what, /is missing/);
+  assert.match(operating.problem(), /is missing/);
   put('team/operating-model.md', fs.readFileSync(path.join(SEED, '.kit/templates/operating-model.md'), 'utf8'));
   assert.match(operating.problem(), /still the template/);
-  const model = (review) => `# How we work on Ledger\n\nOwner review: ${review}\n\n${['The project', 'The team', 'Sessions', 'The workflow', 'What we ask the owner', 'How we change this'].map((s) => `## ${s}\n\nwritten for this project\n`).join('\n')}`;
-  put('team/operating-model.md', model('<later>'));
+  put('team/operating-model.md', `# How we work on Ledger\n\n${['The project', 'The team', 'Sessions', 'The workflow', 'What we ask the owner', 'How we change this'].map((s) => `## ${s}\n\nwritten for this project\n`).join('\n')}`);
   assert.equal(operating.problem(), '');
-  assert.match(operating.tasks()[0].what, /not filed for the owner's review/);
-  const r = outbox.add('How we will work on this project', { kind: 'direction', detail: 'work this way: the team runs by team/operating-model.md; change: the lead rewrites it with your words', options: ['work this way', 'change'], recommend: 'work this way' });
-  put('team/operating-model.md', model(r.id));
-  assert.deepEqual(operating.tasks(), []);
   assert.throws(() => grow.newAgent('researcher', { description: 'finds things' }), /Use when/);
   const p = grow.newAgent('researcher', { description: 'Use when a ticket needs evidence from users and the market', tools: 'Read, WebSearch, WebFetch' });
   assert.match(fs.readFileSync(p, 'utf8'), /^name: researcher\ndescription: Use when a ticket needs evidence[^\n]*\ntools: Read, WebSearch, WebFetch/m);
   assert.deepEqual(grow.agents(), ['researcher']);
   assert.throws(() => grow.newAgent('researcher', { description: 'Use when x' }), /exists/);
-  outbox.withdraw(r.id);
   fs.rmSync(op);
   fs.rmSync(path.join(tmp, '.claude/agents'), { recursive: true });
 });

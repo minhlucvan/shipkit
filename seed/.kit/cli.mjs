@@ -15,6 +15,7 @@ import * as friction from './lib/friction.mjs';
 import * as grow from './lib/grow.mjs';
 import * as inbox from './lib/inbox.mjs';
 import * as judge from './lib/judge.mjs';
+import * as kickoff from './lib/kickoff.mjs';
 import * as ledger from './lib/ledger.mjs';
 import * as outbox from './lib/outbox.mjs';
 import * as repos from './lib/repos.mjs';
@@ -74,6 +75,7 @@ const HELP = `kit: the project's autonomous team kit
   kit portal [notify]                         the owner's portal (rebuilt on every loop log and outbox change); notify: tell them what is new
 
   kit cost [--by stage|bet|role|model|day|who] [--days N] [--json]
+  kit kickoff                                 how the project starts: interview, research, directions, architecture, team, proposal, sign-off
   kit models                                  the model each loop, the player and the specialists run on
   kit cost log --usd X [--stage S] [--bet B] [--model M] [--minutes N] [--session ID] [--note T]
   kit cost log --human --minutes N [--stage review] [--bet B]       the owner's time
@@ -419,6 +421,11 @@ async function main() {
         return console.log(rows.map((r) => `${r.name.padEnd(14)} ${r.kind.padEnd(10)} ${path.relative(process.cwd(), r.dir) || '.'}${r.linked ? `  (linked ${r.linked})` : ''}`).join('\n') || 'no repos yet: ./kit repo new NAME --kind code');
       }
       break;
+    }
+    case 'kickoff': {
+      const k = kickoff.status(bets.all());
+      for (const p of k.phases) console.log(`${p.problem ? '·' : '✓'} ${p.key.padEnd(12)} ${p.problem || p.path}${p.problem ? `\n    ${p.how}${p.sections ? `\n    sections: ${p.sections.map((s) => `## ${s}`).join(', ')}` : ''}` : ''}`);
+      return console.log(`${k.done ? '✓' : '·'} sign-off     ${k.signoff}`);
     }
     case 'models': {
       const m = config().models || {};

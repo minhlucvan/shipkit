@@ -11,6 +11,7 @@ work.
 
 | You want to | Say |
 |---|---|
+| start a project | `/ask interview me` |
 | give an idea or a change | `/ask here is my idea: …`, `/ask note this: …` |
 | report something broken | `/ask this is broken: on my phone the menu covers the board` |
 | know where things stand | `/ask brief me`, `/ask what's waiting for me?`, `/ask what did it cost this week?` |
@@ -29,7 +30,7 @@ in the portal, or ask `/ask what does R-… look like`.
 
 | Request | When | Good answers |
 |---|---|---|
-| **How we will work** | once, when the team starts | "work this way", "change: no level designer, I'll write the levels" |
+| **Kickoff** | once, after your interview and the team's research | "go with A", "B, but milestone 1 is phones only", "change: no level designer, I'll write the levels" |
 | **Worth exploring?** | a large idea, after research | "yes", "no", "yes, but only for phones" |
 | **Which direction?** | a large idea or new screens, before design settles | "B", "B with A's look", "none: all three feel corporate" |
 | **Ready to try** | a feature reached your quality bar | "good", "no: …" in your own words |
@@ -71,6 +72,7 @@ Claude's notifications are on. Turn the desktop one off with `"notify": { "deskt
 
 | File | What it holds |
 |---|---|
+| `product/brief.md` | your interview: the idea, users, success, constraints, taste, what you decide |
 | `product/vision.md` | the problem, what you are building, what good looks like |
 | `product/users.md` | who it is for, in your words |
 | `product/non-goals.md` | what it must never become. The team never proposes past this line |

@@ -1,6 +1,6 @@
 ---
 name: research
-description: Turn an idea, feedback or a gap in the vision into a scored bet, or kill it cheaply. Brainstorms options, checks users and alternatives, writes team/research/<bet>.md and scores the bet. Use when the agenda says "/research B-..." or an inbox idea needs a bet.
+description: Turn an idea, feedback or a gap in the vision into a scored bet, or kill it cheaply. Brainstorms options, checks users and alternatives, writes team/research/<bet>.md and scores the bet. Also the kickoff's discovery (team/research/kickoff.md). Use when the agenda says "/research B-..." or "/research kickoff", or an inbox idea needs a bet.
 ---
 
 # /research: is this worth building, and how much?
@@ -9,6 +9,19 @@ description: Turn an idea, feedback or a gap in the vision into a scored bet, or
 it differs from this file, it wins. The team improves the skill there; this file is the kit's and is replaced on update.
 
 Research is the cheapest stage, so it is where weak ideas die. CLAUDE.md applies.
+
+## The kickoff: `/research kickoff`
+
+Once per project, before any bet: read `product/brief.md` and answer it with evidence in `team/research/kickoff.md`
+(the sections `./kit kickoff` lists). Talk to the evidence the way a good analyst does: real users' words (reviews,
+forums, communities), three to five rivals with their prices and what users praise and hate about them, what exists
+to build on (libraries, APIs, assets, the owner's accounts), the risks, and an answer to each of the brief's open
+questions. Every claim carries its link and its evidence level. **The team must know the product better than the
+owner**: the owner brings the idea and the vision, the team holds everything else. So the vault gets a note for each
+kind of user (`./kit kb new user`), each rival (`rival`), each rule of the domain (`domain`) and each source
+(`source`); `./kit kickoff` says how many are still missing. Keep them current afterwards: every round of play,
+every user quote and every rejection is new evidence for a note. Use the analyst the lead created, if any, as a subagent. Finish with what the research changes in
+the brief's assumptions: those become the directions' options.
 
 ## 1. A bet for the idea
 

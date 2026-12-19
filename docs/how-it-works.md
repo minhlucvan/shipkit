@@ -35,9 +35,26 @@ runs make headless.
 each row: health first (budget, a red check), then your feedback, then the work in progress, then new work, then
 the weekly and monthly passes. A loop that skips a row writes down why.
 
-**The operating model.** Before the loops start, the lead writes `team/operating-model.md` for this project: the
-specialists (`./kit agent new`), the sessions, the stages, what you are asked, and where its own ideas come from.
-A game is not run like an API. The lead adapts the model as the work teaches it, and logs why.
+## The kickoff
+
+Every project starts like a studio engagement, and `./kit kickoff` tracks it. Nothing reaches building before the
+owner signs off (`./kit bet advance` refuses):
+
+| Phase | Leaves | Done when |
+|---|---|---|
+| interview | `product/brief.md`, in the owner's words (`/ask interview me`) | every section answered, or marked as an open question |
+| research | `team/research/kickoff.md` and the knowledge base | users, rivals, what to build on, risks, the open questions answered, and at least 2 user, 3 rival, 1 domain and 5 source notes in the vault |
+| directions | `team/design/directions.md` | two or three directions that differ in kind, with images or a prototype, and the team's pick |
+| architecture | `team/design/architecture.md` | stack, repos, structure, data and services, risks; big choices as decision notes |
+| team | `team/operating-model.md` | the specialists (`./kit agent new`), sessions, workflow, what the owner is asked |
+| proposal | `team/packs/kickoff.md` | a review pack with milestone 1: what the owner gets, when, and its cost |
+
+**The team knows the product better than the owner.** The owner brings the idea and the vision. The team keeps
+everything else in the vault (`team/knowledge/`): a note per kind of user, per rival, per domain rule and per
+source, each linked to its evidence and rechecked monthly. `/ask` answers the owner's product questions from it.
+
+**The operating model.** The lead writes it for this project, not a generic one. A game is not run like an API.
+After the sign-off, the lead adapts it as the work teaches it, and logs why.
 
 ## A ticket's life
 

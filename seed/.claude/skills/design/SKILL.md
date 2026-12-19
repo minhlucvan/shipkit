@@ -1,6 +1,6 @@
 ---
 name: design
-description: Design a researched bet before any code: the journey and its acceptance examples, the architecture (contracts and layers), the UI (screens and every state, on the design system), and the plan for one builder or a team. Writes team/design/<bet>.md. Use when the agenda says "/design B-...".
+description: Design a researched bet before any code: the journey and its acceptance examples, the architecture (contracts and layers), the UI (screens and every state, on the design system), and the plan for one builder or a team. Writes team/design/<bet>.md; at the kickoff, the directions and the architecture. Use when the agenda says "/design B-..." or "/design kickoff".
 ---
 
 # /design: decide everything a builder would otherwise guess
@@ -9,6 +9,18 @@ description: Design a researched bet before any code: the journey and its accept
 it differs from this file, it wins. The team improves the skill there; this file is the kit's and is replaced on update.
 
 A builder copies what it sees and fills gaps with guesses. Design removes the gaps. CLAUDE.md applies.
+
+## The kickoff: `/design kickoff`
+
+Once per project, from `product/brief.md` and `team/research/kickoff.md`, with the designer and architect the lead
+created as subagents:
+- **`team/design/directions.md`**: two or three directions that differ in kind, not in colour (`### A: ...` each:
+  who it serves first, the core experience in a few steps, what it deliberately is not, and an image or a clickable
+  prototype in a `prototype` repo), then `## Our pick` and why, against the brief's success and taste.
+- **`team/design/architecture.md`**: the stack (each choice against one alternative, and why), the repos
+  (`./kit repo new NAME --kind code|prototype|design`), the layers, data, hosting and paid services, and the risks
+  and how we contain them. Prefer boring, proven choices the owner's constraints allow. Each big choice also goes
+  to the vault: `./kit kb new decision "TITLE" --source team/design/architecture.md`.
 
 ## 1. The journey
 

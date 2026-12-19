@@ -15,6 +15,7 @@ import { append, merged, nextId, now, file } from './store.mjs';
 const LOG = 'team/bets/outbox.jsonl';
 export const FROM = ['cycle', 'ask', 'research', 'design', 'build', 'judge', 'other'];
 export const POLICY = {
+  kickoff: 'once, at the start: the team\'s proposal (two or three directions, the architecture, the team and how it works, milestone 1 and its cost): go with one, or change it (with a review pack)',
   discovery: 'a large bet after discovery: is this worth exploring? yes, no, or "yes, but focus on..." (with a review pack)',
   concepts: 'two or three directions side by side, with images or prototypes and the team\'s pick: which one, or a mix (with a review pack)',
   opportunities: 'at most three ideas the team found that fit the vision, each with evidence: which to explore (with a review pack)',

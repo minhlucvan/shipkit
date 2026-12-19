@@ -14,13 +14,20 @@ Product: [product/vision.md](product/vision.md). This file is capped at 150 line
   to them, and helps them research and brainstorm before the team spends. It never does the team's work.
 The team is three roles: the **leader**, the **maker** and the **checker**. The leader designs how this project's team
 works (`team/operating-model.md`: its specialists in `.claude/agents/`, its sessions, its workflow, what the owner
-decides) and the owner reviews it once; the owner makes requests and big decisions, never manages the work.
+decides) and the owner signs it off once, in the kickoff; the owner makes requests and big decisions, never manages the work.
 - **`/lead`** is the loop the owner starts (`/loop /lead`). It starts two sub-sessions and steers them: **make**
   (`/loop /cycle`: works `./kit agenda` with `/learn`, `/research`, `/design`, `/build`, `/improve`) and **play**
   (`/loop /play`: quality control, the product's hardest user scoring every build by `product/quality.md`). The
   lead decides whether each uses subagents. Headless: `./kit run --cycles N`.
 - **The code reviewer and the player (the judge)** are agents that did not build the work: one reads the diff, one
   plays the product like a demanding user. Their pass, at the owner's quality bar, lets a feature reach the owner.
+
+## How a project starts
+
+Like a studio engagement, once: `/ask` interviews the owner (`product/brief.md`, in their words) → the team
+researches, proposes two or three directions and an architecture, and designs its own team and way of working →
+one proposal with milestone 1 and its cost (`team/packs/kickoff.md`) → the owner signs it off → the team runs on its
+own. Nothing is built before the sign-off (`./kit kickoff` shows the phases).
 
 ## How a feature reaches the owner
 
