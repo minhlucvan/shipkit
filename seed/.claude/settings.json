@@ -1,0 +1,58 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./kit *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git diff *)",
+      "Bash(git diff)",
+      "Bash(git log *)",
+      "Bash(git log)",
+      "Bash(git status *)",
+      "Bash(git status)",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Read",
+      "WebFetch",
+      "WebSearch",
+      "Write"
+    ],
+    "deny": [
+      "Edit(/team/ledger/**)",
+      "Edit(/team/config.json)",
+      "Edit(/team/repos.json)",
+      "Edit(/team/bets/**)",
+      "Edit(/.kit/**)",
+      "Edit(/kit)",
+      "Edit(/.claude/settings.json)",
+      "Read(/.env)",
+      "Read(/.env.*)",
+      "Edit(/.env)",
+      "Edit(/.env.*)"
+    ],
+    "ask": [
+      "Bash(./kit outbox approve *)",
+      "Bash(./kit outbox deny *)",
+      "Bash(./kit outbox answer *)",
+      "Bash(./kit check --adopt*)",
+      "Bash(./kit repo link *)",
+      "Edit(/product/vision.md)",
+      "Edit(/product/users.md)",
+      "Edit(/product/non-goals.md)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.kit/hooks/guard.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}

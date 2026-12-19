@@ -1,31 +1,21 @@
-# shipkit — agent instructions
+# shipkit: instructions for agents working on the kit
 
-This repository is a **template**, not a product. Nothing here is built, deployed or gated at the top level; the
-useful artifact is `template/`, which is instantiated into other projects.
-
-## Read first
-
-- [README.md](README.md) — what the template contains, how to instantiate it, and what it assumes.
-- [template/AGENTS.md](template/AGENTS.md) — the contract that lands in the new project.
+This repository is the kit. Its product is `seed/` (what every project gets), `packs/` and `shipkit.mjs`.
+A team improves the kit from its own team folder, `shipkit-team/` outside this repository, where this repository is
+linked as the code repo `repos/shipkit`. Nothing of the running kit lives here, so its guardrails never block work
+on `seed/`.
 
 ## Rules
 
-- **The template must gate green in a fresh instantiation.** Every change here is verified by:
-
-  ```bash
-  rm -rf /tmp/shipkit-check
-  node create.mjs /tmp/shipkit-check --name scratch-app --no-git
-  cd /tmp/shipkit-check && pnpm install && pnpm lint:fix && pnpm build:tracker && pnpm friction --update
-  pnpm check && pnpm verify
-  ```
-
-  A change that only looks right is not done. `lint:fix` is part of it because the formatter's line breaks depend
-  on the name length, and `friction --update` because the ratchet baseline is the tree's own numbers.
-- **One placeholder, three cases.** `{{project}}` (scope and skill prefix), `{{Project}}` (capitalised),
-  `{{PROJECT}}` (environment variables). Never write a real project name into the template.
-- **No product content.** The template carries the process and the scaffold, not one project's features, roadmap or
-  domain code. An example that names a real product is a bug.
-- **Keep the token in path names.** A directory that carries the project name (`.agents/skills/{{project}}-router/`)
-  keeps the placeholder; `create.mjs` renames it.
-- **Deleting is a feature.** When a file stops earning its place in the template, delete it and its registry row in
-  the same change.
+- **A change is done when a fresh project works.** `npm test` runs the kit's tests and then creates team folders
+  with every pack, makes repos of every kind, adopts a repo and updates a folder, each checked green. A change that only looks right is not done.
+- **The running kit is a release, not the source.** The team runs `.kit/` and `./kit` in its team folder, installed
+  from the last release with `node shipkit.mjs --update <team folder>`. It changes `seed/.kit/` here, never the copy
+  it runs under: a loop never edits its own guardrails. A new version goes live only when the owner runs the update.
+- **Zero dependencies.** `./kit` and `shipkit.mjs` use Node's standard library only; packs too.
+- **Slim by rule.** The caps in `seed/team/config.json` hold for the kit itself: nine skills, 200 lines a skill,
+  150 lines of constitution. A new rule, skill or document replaces one.
+- **No product content in the seed.** `{{name}}` and `{{title}}` are the only placeholders; an example that names a
+  real product is a bug.
+- **Every release** bumps `seed/.kit/VERSION` and `package.json`, and adds a `CHANGELOG.md` section that says what a
+  project gets from `--update`.

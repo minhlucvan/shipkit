@@ -1,0 +1,241 @@
+# Changelog
+
+Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
+
+## 2.6.0 (2026-12-19)
+
+**Cheaper, attributable spend; skills without merges; the owner is told.**
+- **Models per role.** `team/config.json` "models" (default lead sonnet, make opus, play sonnet, player opus,
+  specialist opus); `./kit models` prints them, the lead starts each session and subagent on its model, and
+  `./kit judge start` names the player's.
+- **Wind down before the budget.** Past `budget.windDownPct` (0.8) of the day, every loop finishes only what is in
+  hand and starts nothing new, so the hard stop no longer cuts work in half.
+- **Rounds resume, and score one build.** A play round cut off on the same build resumes from its saved notes
+  (`./kit judge start` says so; `--fresh` forces a new one). A round whose build changed under it is refused.
+- **Spend has an owner.** Open sessions' spend is tagged with the session's role, and make's and play's with the
+  bet in progress and its stage: `./kit cost --by role|bet|stage` now mean something.
+- **No more skill merges.** The kit's skills are the kit's and are always replaced on update. Each reads the team's
+  own rules first from `team/skills/<name>.md`, where `/improve` now writes. A skill the team had edited in place is
+  kept once as `team/skills/<name>.before-kit.md`, with one inbox item to distill it; older merge items close.
+- **The owner is told.** A new review pack or delivery shows a desktop notification (macOS) and the lead sends it to
+  the owner's phone; the portal rebuilds on every loop log and outbox change. `./kit portal notify` on demand.
+
+## 2.5.0 (2026-12-19)
+
+**The agency workflow: review packs, the owner's few big decisions, the team's own proposals, a portal.**
+- **Review packs.** A decision reaches the owner as `team/packs/NAME.md` with the ask, problem, evidence (linked),
+  two or three options side by side, the team's pick and the cost; `./kit outbox add ... --pack` refuses one that
+  misses a part. New outbox kinds: `discovery` (is a large idea worth exploring?), `concepts` (which direction?) and
+  `opportunities` (which of the team's own ideas to explore), each needing a pack.
+- **Gates.** A large bet (`--size L`) needs the owner's "worth exploring" before design; a large bet or one with new
+  screens needs their pick of a direction, which replaces the separate screen preview. A "no" drops it cheaply.
+- **Evidence.** `./kit bet score` needs `--evidence opinion|repeated|observed|measured|proven`, which caps the
+  confidence it may claim (an opinion, the owner's included, at 0.3). The card shows it.
+- **The team proposes.** Every `opportunitiesDays` (7) the agenda asks for an opportunities pack: at most three ideas
+  that fit the vision, each with evidence; ideas the owner passed on come back only with new evidence.
+- **After launch.** A bet graded as a miss asks the owner keep, change or drop, with the team's pick; hits ask nothing.
+- **The portal.** `./kit portal` writes `.kit/state/portal/`: what waits for the owner (each pack as a page, images
+  inlined), the loops, every ticket with its stage, evidence and latest scores, recent decisions, and results.
+- **The team installs its own skill merges.** `./kit skill adopt NAME --from FILE` and `./kit agent adopt` put a
+  merged skill or specialist in place (Claude Code guards `.claude/` against direct edits). A kit update now folds an
+  older open merge item into one, and `/lead` does the merge itself; the owner is never asked.
+
+## 2.4.0 (2026-12-19)
+
+**The lead designs how each project is run; the owner reviews it once.**
+- Once the vision exists, the agenda asks the lead for `team/operating-model.md` (template in
+  `.kit/templates/operating-model.md`): the team and its specialists, the sessions, the workflow and its stages,
+  what the owner is asked, and where the team's own proposals come from. The lead files it to the owner as one
+  `direction` request ("work this way" recommended) and works by it meanwhile; it adapts it later on its own.
+- `./kit agent new NAME --description "Use when ..." [--tools A,B]` creates a project specialist in
+  `.claude/agents/` from a template; `./kit agent` lists them. Cap: `caps.agents` (12).
+- `/lead` and `/cycle` work by the operating model; the maker brings specialists in for their stage. The owner
+  makes requests and big decisions and is never asked to manage the work.
+
+## 2.3.0 (2026-12-19)
+
+**Four roles: leader, maker, checker, and `/ask` for the owner.**
+- `/ask` is now the owner's communicator and assistant, not only a reader: it researches on the web (real products,
+  users' own words, numbers, every claim linked) and brainstorms with the owner (wide options first, then narrowed
+  with them), keeping evidence, the loop's view and its own opinion apart. On the owner's yes it keeps the result
+  as a sourced note in `product/notes/` and sends the idea to the team. It carries the owner's steering to the
+  maker or the checker (`./kit inbox add ... --for make|play`). It still never writes code, designs, bets or scores.
+- The constitution names the team's roles: the leader (`/lead`), the maker (`/cycle`), the checker (`/play`).
+
+## 2.2.4 (2026-12-19)
+
+- **`--update` delivers skill changes.** It used to leave every skill that differed from the new kit untouched, so a
+  project kept the skills it was born with: the first driven project still ran the 2.1.0 `/lead`, which knew only
+  subagents. Now a skill the team never edited (clean, last committed by shipkit) is replaced; a skill the team
+  edited is kept, the kit's new version is put in `.kit/state/kit-files/`, and an inbox item asks the loop to merge it.
+
+## 2.2.3 (2026-12-19)
+
+- `/lead`: on a tick a timer started, the app may refuse to start a session; the lead then proposes it as a card
+  the owner clicks, and says so in its `loop:` line.
+
+## 2.2.2 (2026-12-19)
+
+- `/lead` now actually starts the make and play sessions in the Claude app: the skill names the tool
+  (`mcp__ccd_session__start_session`, loaded through ToolSearch), asks the owner the first time with a "New session /
+  Do it here" card per loop, keeps the sessions in this team folder (no worktree), and restarts an approved loop
+  without asking. Before, it said "use the tool you have", found none loaded, and quietly ran both loops as its
+  own subagents.
+
+## 2.2.1 (2026-12-19)
+
+- A spent daily budget pauses the lead instead of ending it: it tells the owner what unblocks it and waits;
+  `./kit wait` now also wakes on a change to `team/config.json`, so raising `budget.perDayUsd` resumes the team at
+  once (and a new day resumes it at midnight). Before, the owner had to start `/loop /lead` again.
+
+## 2.2.0 (2026-12-19)
+
+**Every product defines how it is judged, and a separate session plays it as its hardest user.**
+- **`product/quality.md`**, per product: the hardest user (who uses it hardest and forgives least), the method the
+  player follows every round (devices, real data volumes, first run and return, the abuse), and 4 to 8 dimensions,
+  each with what 10 looks like and how to test it. A game, a finance app and a document are judged differently.
+  `/design` writes it on the first bet users will see; the gate refuses `--ui new|change` until it is real (not the
+  template); the agenda asks for it on a bet already in progress. `./kit floor` flags a dropped dimension: the gate
+  is sharpened, never softened, except by the owner. The player's scores and its brief come from this file.
+- **`/lead` starts two sessions**, make (`/loop /cycle`, implements) and play (`/loop /play`, quality control), and
+  decides for each whether it uses subagents (play defaults to a fresh subagent per round). It reads
+  `./kit loop status`, steers with `./kit inbox add ... --for make|play`, restarts a loop that went quiet, and
+  falls back to subagents where it cannot start sessions.
+- **The player cannot see how it was built.** `./kit role play` makes the guard close `repos/`, `team/design/`,
+  `team/research/` and git to that session and its subagents; it writes only evidence under `team/judge/`.
+- `./kit agenda --loop make|play` gives each loop its own rows; `./kit loop log --loop make|play|lead`;
+  `./kit wait` also wakes on another loop's tick.
+- After `--update`: stop the old loop and start `/loop /lead` in a new session.
+
+## 2.1.0 (2026-12-19)
+
+**One lead loop, two sub-loops: make and play.** From the first driven project: the owner found the output "at
+like 80%" and wanted a loop that plays and feeds quality back until it is human-level.
+- **`/loop /lead`** is now how the owner runs the team. Each tick the lead runs **make** (one `/cycle`, as a fresh
+  subagent) and **play** (a fresh player that plays the latest build), reads both, steers the next tick, and paces
+  itself (60 seconds with work, `./kit wait` when only the owner can unblock it). `/loop /cycle` still works alone.
+- **The play loop scores, not just passes.** A product verdict now scores six dimensions from 1 to 10 (task, feel,
+  look, clarity, delight, robustness), with anchors: 10 is as good as the best reference, 8 a good release, 6 a
+  prototype. `team/config.json` "quality.bar" (default 8, the owner's) is the bar: the kit refuses a pass with any
+  score below it. The player's notes, worst first, become the next make tick's work.
+- `./kit judge rounds B-...` shows the scores per round. Three rounds without the weakest score rising is **stuck**:
+  the agenda says to change the approach (engine, art, design) or ask the owner, instead of polishing again.
+- `/design` copies the picked direction, key images and references into `product/taste/`, so the player compares
+  the build against what the owner chose.
+- After `--update`: start the team with `/loop /lead` in a new session.
+
+## 2.0.8 (2026-12-19)
+
+- **The loop wakes when the owner answers.** A loop waiting only on the owner slept 30 to 60 minutes, so an answer
+  given in `/ask` sat unread. `./kit wait` blocks until the inbox or outbox changes; `/cycle` runs it in the
+  background when only the owner can unblock it, so the next cycle starts seconds after the owner writes (a 30
+  minute wake stays as the fallback).
+
+## 2.0.7 (2026-12-19)
+
+- **Paid tools are granted by the owner.** `team/config.json` "tools": `{ NAME: { "env": ["KEY"], "capUsd": N } }`
+  gives a team tool those keys from `.env`, and no others, plus a spend cap the kit holds. Every `./kit cost log`
+  the tool makes counts against the cap, and `./kit tool NAME` refuses to start it once the cap is spent
+  (`KIT_TOOL_LEFT_USD` tells the tool what is left). **A tool without a grant gets no keys.** After `--update`, add
+  a grant for each paid tool you already allowed. `./kit tool` lists each tool's grant and spend, key names only.
+- **Open sessions count against the budget.** `/loop /cycle` and `/ask` in an open session reported no cost, so
+  `./kit cost` said $0 and the daily budget never stopped the loop. The kit now reads those sessions' Claude Code
+  transcripts (subagents included), prices them from `team/config.json` "prices" (USD per million tokens, defaults
+  for the current models), and logs the growth before `agenda`, `brief`, `cost` and `run`. Headless `./kit run`
+  sessions are still counted from their own reports, never twice.
+- App ports moved to 5100-5899, clear of the swarm's worker ports (4100 and up).
+
+## 2.0.6 (2026-12-19)
+
+- `/loop /cycle` keeps going when the owner talks in its session: every turn, a reply to the owner too, schedules
+  the next wake (a turn without one ended the loop). With work left the next cycle starts in 60 seconds, not 2
+  minutes, and every reply ends with `loop: next cycle in N min (why)` or `loop: stopped (why)`, so a pause between
+  cycles no longer looks like a stop.
+
+## 2.0.5 (2026-12-19)
+
+- `/design` starts a product's first UI with taste: references, two or three directions that differ in art, motion,
+  sound and stack, each with a key image, filed as one `direction` request so the owner picks the feel. Minimal is
+  a direction, never a default; a game is built on a game engine. When the experience is the product, the preview
+  is a playable `prototype` repo, not static screens. (From the first driven project: the owner found a DOM/SVG
+  pipe game with system fonts "lacking taste".)
+
+## 2.0.4 (2026-12-19)
+
+- The guard reads a `./kit` command's quoted text (a loop note, a commit message, the owner's quote) as data: a
+  note that mentions `team/ledger/` or `.env` is no longer refused. The shell around `./kit` is still checked.
+- Each project's app gets its own port (4100-4899, fixed per team folder and repo) instead of the shared 4000, so
+  two projects on one machine do not collide. The kit starts an app with `$PORT` set from its rules' url. Existing
+  projects keep their url.
+
+## 2.0.3 (2026-12-19)
+
+- The guard hook sees every tool call (matcher `*`) and decides in its own code, so a new kit protection applies on
+  the next call. Only a change to `.claude/settings.json` itself needs a new session; this is the last one that does.
+
+## 2.0.2 (2026-12-19)
+
+- **The owner's keys, used and never seen.** Put API keys in the team folder's `.env` (gitignored). No agent may read
+  or write it (deny rules, and the guard now also checks reads and refuses shell commands that touch `.env`);
+  `./kit tool NAME` passes its values to the project's own tools. A paid API is used through a tool, never by
+  pasting a key into a prompt. Start a new session after `--update` so the new rules load.
+- `--update` commits what it changed in the team folder ("kit A → B"), so the loop does not stop on it.
+
+## 2.0.1 (2026-12-19)
+
+From the first driven project (a pipe puzzle game):
+- `./kit bet new --from I-...` closes that inbox item ("became B-..."), so the agenda lists the work once, not twice.
+- `./kit commit` commits the kit's record in the team folder too (bets, inbox, outbox, ledger, judge evidence): the
+  team's history is in git instead of untracked files. It still never counts as uncommitted work at a gate.
+
+## 2.0.0 (2026-12-19)
+
+A project is now a team folder plus its repos. `--update` brings the kit; a 1.x project moves its code first
+(`--update` refuses and prints the three steps).
+
+- **The team folder and `repos/`.** The folder holds `CLAUDE.md`, `./kit`, `product/` and `team/`; everything the
+  team makes lives in `repos/`, one git repository each, with a kind: `code`, `prototype`, `design` or `doc`.
+  `team/repos.json` registers them (written by `./kit` only) and `team/rules/<repo>.json` holds each one's layers,
+  caps, exemplars, commands and how to start it. `./kit repo new NAME --kind K` makes one from the kind's template;
+  `./kit repo link NAME PATH` (the owner only) links one that lives elsewhere without changing anything inside it.
+- **Every gate per repo.** `./kit check [--repo R]` checks the team folder (links, vault, tools) and each repo with
+  its own rules, running its commands in the repo; `./kit commit -m` commits each repo after its own check, then the
+  team folder; a bet records the base of the team folder and of every repo, and `./kit floor B-...` and the new
+  `./kit diff B-...` read them all (a repo made since is read from empty); the judge starts every repo with an
+  "app" and the replay smoke-tests each; `./kit swarm` parts each live in one repo, with worktrees in `repos/.work/`.
+- **Anchored guardrails.** Deny and ask rules start with `/`, so they match the team folder only: `Edit(/.kit/**)`
+  protects the running kit and no longer blocks a repo that develops a kit. `--update` replaces the old
+  unanchored rules. The kit's tool limits for the loop, the reviewer and the judge always apply; `team/config.json`
+  only adds to them. The judge may not read `repos/`.
+- **Adopt links, never moves.** `--adopt <repo>` makes `<repo>-team` beside it with the repo linked; `--link
+  PATH[:kind]` does the same at init, for several repos. `/learn <repo>` maps a linked repo before the first bet.
+- **Prototypes open in a browser.** `./kit serve DIR PORT` serves a folder; a prototype repo starts with it.
+- **Fixed.** `./kit commit -m MSG` parses `-m` (only `--m` worked); the constitution's protected block is whole
+  again (the friction line and a stray marker fragment were cut by an earlier edit).
+
+## 1.0.0 (2026-12-19)
+
+The first full kit: an autonomous software team in a folder.
+
+- **Loop.** `./kit agenda` picks the work; `/loop /cycle` in Claude or `./kit run --cycles N` headless; stops by
+  itself when quiet, out of budget, or when an owner file has an uncommitted edit.
+- **Stages and gates.** idea → researched → designed → building → reviewed → judged → delivered → graded, each gate
+  enforced by `./kit bet advance`; sizes S/M/L; a done-when command per bet; three reworks stop a bet as stuck.
+- **Quality, kept by others.** `kit check` (layers, purity, size, references, the starter example, the stack's
+  commands), `kit floor` (nothing skipped, deleted, silenced, left as a placeholder or loosened), a blind code
+  reviewer, and a product judge that uses the app in a browser and must save evidence. Verdicts bind to the code
+  they saw.
+- **The owner.** Asked only five kinds of thing (release, preview, direction, spend, external); every decision is
+  theirs, behind Claude's permission prompt or a TTY.
+- **Knowledge and learning.** A typed vault with templates, links and an index; a lessons queue capped at 20 that a
+  lesson leaves only with the commit that changed its step; weekly and monthly passes.
+- **Guards.** A PreToolUse hook that audits every edit and command and refuses writes into the kit's state; one
+  commit door (`./kit commit`) that runs the checks and refuses secrets.
+- **Team.** `./kit swarm` runs a large bet as parts in waves, in worktrees, with ports, databases and locks;
+  parallel work is earned by three accepted deliveries in a row.
+- **A clean folder.** A project shows `CLAUDE.md`, `kit`, `app/`, `product/` and `team/`; the kit lives in `.kit/`.
+- **The owner must be happy, not the tests.** The judge first does the user's real task from the vision with no
+  hints, then the examples, then tries to break it; its play-through becomes a browser script, and every journey
+  the owner accepts is replayed with `./kit replay` in every check, with a clean-load smoke test for any app.
+- **Packs.** node and python, zero dependencies. `--adopt` moves the kit into an existing repo; `--update` brings
+  fixes, merges settings and tool lists, removes retired kit files.

@@ -1,0 +1,12 @@
+{
+  "name": "shipkit",
+  "version": "2.6.0",
+  "description": "An autonomous software team in a folder: the owner gives the idea and judges what is delivered.",
+  "type": "module",
+  "bin": { "shipkit": "shipkit.mjs" },
+  "files": ["shipkit.mjs", "seed", "packs", "CHANGELOG.md", "SHIPKIT.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test seed/.kit/test/*.test.mjs test/*.test.mjs"
+  }
+}

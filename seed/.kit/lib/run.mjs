@@ -1,0 +1,128 @@
+// Running agents headless, billed. Every agent the kit starts (a cycle, a judge, a swarm worker) goes through
+// runAgent: it gets a budget, its tool limits, and its real cost written to the ledger against a bet and a stage,
+// from the agent's own report, never an estimate.
+// Adapters: `claude` (reads --output-format json: total_cost_usd, usage, duration_ms, session_id) and `command`
+// (any other CLI, e.g. `codex exec`: only wall-clock minutes are known, so usd is logged as 0 and the note says so).
+import { spawn } from 'node:child_process';
+import * as ledger from './ledger.mjs';
+import { config, root, usd } from './store.mjs';
+
+export const PROMPT =
+  'Run one cycle of this project loop: read .claude/skills/cycle/SKILL.md and follow it exactly. Nobody will answer questions during this run.';
+
+export function command(a, prompt, budgetUsd) {
+  if (a.name === 'claude') {
+    const args = ['-p', prompt, '--output-format', 'json', '--max-budget-usd', String(budgetUsd), '--permission-mode', a.permissionMode || 'acceptEdits'];
+    if (a.allowedTools?.length) args.push('--allowedTools', a.allowedTools.join(','));
+    if (a.disallowedTools?.length) args.push('--disallowedTools', a.disallowedTools.join(','));
+    if (a.model) args.push('--model', a.model);
+    return { cmd: a.cmd || 'claude', args };
+  }
+  if (a.name === 'command') {
+    if (!a.cmd) throw new Error('agent name "command" needs a cmd in team/config.json');
+    return { cmd: a.cmd, args: [...(a.args || []), prompt] };
+  }
+  throw new Error(`unknown agent name "${a.name}": use "claude" or "command"`);
+}
+
+/** Parse a claude --output-format json result. */
+export function parseClaude(stdout) {
+  const text = String(stdout || '').trim();
+  const json = JSON.parse(text.slice(text.lastIndexOf('\n{') + 1 || 0));
+  const u = json.usage || {};
+  return {
+    usd: json.total_cost_usd ?? 0,
+    minutes: json.duration_ms != null ? +(json.duration_ms / 60000).toFixed(2) : undefined,
+    tokensIn: u.input_tokens,
+    tokensOut: u.output_tokens,
+    cacheRead: u.cache_read_input_tokens,
+    cacheWrite: u.cache_creation_input_tokens,
+    session: json.session_id || '',
+    model: Object.keys(json.modelUsage || {})[0] || '',
+    ok: !json.is_error && json.subtype === 'success',
+    result: json.result || '',
+  };
+}
+
+/** Start one agent and bill it. Resolves with { ok, usd, minutes, result, exit }. */
+export function runAgent({ prompt, agent, budgetUsd, cwd = root(), bet = '', stage = 'loop', note = '', env = {}, attribute }) {
+  const { cmd, args } = command(agent, prompt, Number(budgetUsd).toFixed(2));
+  const t0 = Date.now();
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    p.stdout.on('data', (d) => {
+      out += d;
+    });
+    p.on('error', (e) => reject(new Error(`could not start ${cmd}: ${e.message}`)));
+    p.on('close', (exit) => {
+      const minutes = +((Date.now() - t0) / 60000).toFixed(2);
+      let row;
+      if (agent.name === 'claude') {
+        try {
+          row = parseClaude(out);
+        } catch {
+          row = { usd: 0, minutes, ok: false, result: out.slice(-500), note: 'could not parse the run report: cost unknown' };
+        }
+      } else {
+        row = { usd: 0, minutes, ok: exit === 0, result: out.slice(-500), note: 'cost unknown for this agent' };
+      }
+      const { ok, result, ...cost } = row;
+      const who = attribute ? attribute() : { bet, stage };
+      ledger.logCost({ ...cost, minutes: cost.minutes ?? minutes, bet: who.bet, stage: who.stage, note: [note, cost.note, ok && exit === 0 ? '' : `failed (exit ${exit})`].filter(Boolean).join('; ') });
+      resolve({ ok: ok && exit === 0, exit, usd: cost.usd, minutes: cost.minutes ?? minutes, result });
+    });
+  });
+}
+
+/** The budget left today, and the per-run budget capped by it. */
+export function budgetFor(perRun) {
+  const c = config();
+  const left = c.budget.perDayUsd - ledger.spentToday();
+  return { left, run: Math.min(Number(perRun), left) };
+}
+
+/** Cycles until there is nothing the team can do: stops on a failed run, a spent budget, or an agenda whose top
+ * is quiet, waiting on the owner, or waiting for the idea. Each cycle still runs, bills and logs on its own. */
+export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
+  const { build } = await import('./agenda.mjs');
+  const out = [];
+  for (let i = 0; i < cycles; i++) {
+    const top = build().rows[0];
+    if (!top || ['quiet', 'waiting', 'vision', 'budget', 'protected'].includes(top.kind)) {
+      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}` });
+      break;
+    }
+    const r = await run({ budget });
+    out.push(r);
+    onCycle(r, i + 1);
+    if (!r.ran || !r.ok) break;
+    const last = (await import('./ledger.mjs')).recent(1)[0];
+    if (last && (last.done || []).includes('quiet')) {
+      out.push({ ran: false, reason: `the cycle was quiet: ${last.next || last.note}` });
+      break;
+    }
+  }
+  return out;
+}
+
+/** One unattended cycle. */
+export async function run({ dryRun = false, budget } = {}) {
+  const c = config();
+  if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
+  const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
+  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}` };
+  if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
+  const before = ledger.cycles().length;
+  return { ran: true, ...(await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } })) };
+}
+
+/** Bill a cycle to the bet it worked on, when its log names exactly one; otherwise to the loop itself. */
+export function attributeCycle(before) {
+  const logged = ledger.cycles().slice(before);
+  const text = logged.map((c) => `${c.note} ${c.next || ''}`).join(' ');
+  const ids = [...new Set(text.match(/B-\d{8}-\d{2}/g) || [])];
+  const done = logged.flatMap((c) => c.done || []);
+  const stage = ['build', 'design', 'research', 'test', 'review', 'release'].find((s) => done.includes(s)) || 'loop';
+  return ids.length === 1 ? { bet: ids[0], stage } : { bet: '', stage: 'loop' };
+}

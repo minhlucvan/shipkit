@@ -1,0 +1,30 @@
+{
+  "about": "Node, zero dependencies: ES modules, node:test, node:http. Add a framework or TypeScript as a design decision when a bet needs it, and add its lint and type commands here.",
+  "config": {
+    "swarm": {
+      "setup": "",
+      "linkDeps": [
+        "node_modules"
+      ]
+    }
+  },
+  "allowedTools": [
+    "Bash(node *)",
+    "Bash(npm *)"
+  ],
+  "rules": {
+    "commands": [
+      "node --test $(find app -name '*.test.mjs')"
+    ],
+    "exemplars": {
+      "contract": "app/contracts/greeting.mjs",
+      "rule and its test": "app/core/greeting.test.mjs",
+      "adapter": "app/adapters/clock.mjs",
+      "surface": "app/surfaces/http.mjs"
+    },
+    "app": {
+      "start": "node app/surfaces/http.mjs",
+      "url": "http://localhost:4000"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "{{name}}",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node app/surfaces/http.mjs",
+    "test": "node --test $(find app -name '*.test.mjs')"
+  }
+}

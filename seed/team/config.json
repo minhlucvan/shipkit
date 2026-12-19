@@ -1,0 +1,31 @@
+{
+  "name": "{{name}}",
+  "caps": {
+    "constitutionLines": 150,
+    "skills": 9,
+    "skillLines": 200
+  },
+  "budget": {
+    "perCycleUsd": 2,
+    "perDayUsd": 20
+  },
+  "weeklyReviewDays": 7,
+  "ownerUsdPerHour": 60,
+  "askAboveUsd": 30,
+  "previewUi": "new",
+  "killCostMultiple": 2,
+  "wip": 1,
+  "stuckAfter": 3,
+  "calibrateAfter": 5,
+  "swarm": {
+    "earnAfter": 3,
+    "maxWorkers": 3,
+    "setup": "",
+    "linkDeps": [
+      "node_modules",
+      ".venv"
+    ],
+    "portBase": 4100,
+    "portsPerWorker": 10
+  }
+}

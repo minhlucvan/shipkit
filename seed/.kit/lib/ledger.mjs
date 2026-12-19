@@ -1,0 +1,98 @@
+// The ledger: what the loop spent (cost.jsonl) and what each cycle did (loop.jsonl).
+// Libraries own numbers: every dollar /ask quotes comes from here, never from a model's estimate.
+import { append, localDate, now, readLog } from './store.mjs';
+
+const COST = 'team/ledger/cost.jsonl';
+const LOOP = 'team/ledger/loop.jsonl';
+export const STAGES = ['brainstorm', 'research', 'design', 'build', 'test', 'review', 'release', 'loop', 'ask', 'process'];
+
+// ---------------------------------------------------------------- cost
+export function logCost({ usd, stage = 'loop', bet = '', model = '', minutes, tokensIn, tokensOut, cacheRead, cacheWrite, session = '', role = '', human = false, note = '' } = {}) {
+  if (!STAGES.includes(stage)) throw new Error(`--stage must be one of ${STAGES.join(', ')}`);
+  if (human && (minutes == null || Number.isNaN(Number(minutes)))) throw new Error('a human row needs --minutes');
+  if (!human && usd == null) throw new Error('an agent row needs --usd (use 0 if the run reported none)');
+  for (const v of [usd, minutes]) if (v != null && v !== '' && !(Number(v) >= 0)) throw new Error('--usd and --minutes are numbers of zero or more');
+  const rec = { ts: now(), day: localDate(), who: human ? 'owner' : 'agent', stage };
+  for (const [k, v] of Object.entries({ usd, minutes, tokensIn, tokensOut, cacheRead, cacheWrite })) {
+    if (v != null && v !== '') rec[k] = Number(v);
+  }
+  // a tool's spend is counted against the cap the owner gave it (./kit tool sets KIT_TOOL)
+  Object.assign(rec, Object.fromEntries(Object.entries({ bet, model, session, role, note, tool: process.env.KIT_TOOL || '' }).filter(([, v]) => v)));
+  return append(COST, rec);
+}
+
+export const costRows = () => readLog(COST);
+
+/** Rows from the last `days` local days (0 = all). */
+export function since(days) {
+  if (!days) return costRows();
+  const cut = new Date();
+  cut.setDate(cut.getDate() - (days - 1));
+  const from = localDate(cut);
+  return costRows().filter((r) => r.day >= from);
+}
+
+export function spentToday() {
+  const d = localDate();
+  return costRows()
+    .filter((r) => r.day === d && r.who === 'agent')
+    .reduce((s, r) => s + (r.usd || 0), 0);
+}
+
+/** Totals grouped by a field: stage, bet, model, day or who. */
+export function summary({ by = 'stage', days = 0 } = {}) {
+  const groups = new Map();
+  for (const r of since(days)) {
+    const k = r[by] || '(none)';
+    const g = groups.get(k) || { key: k, usd: 0, agentMinutes: 0, ownerMinutes: 0, runs: 0 };
+    if (r.who === 'owner') g.ownerMinutes += r.minutes || 0;
+    else {
+      g.usd += r.usd || 0;
+      g.agentMinutes += r.minutes || 0;
+      g.runs += 1;
+    }
+    groups.set(k, g);
+  }
+  const rows = [...groups.values()].sort((a, b) => b.usd - a.usd || b.ownerMinutes - a.ownerMinutes);
+  const total = rows.reduce(
+    (t, g) => ({ usd: t.usd + g.usd, ownerMinutes: t.ownerMinutes + g.ownerMinutes, runs: t.runs + g.runs }),
+    { usd: 0, ownerMinutes: 0, runs: 0 },
+  );
+  return { by, days, rows, total };
+}
+
+// ---------------------------------------------------------------- loop log
+export const LOOPS = ['make', 'play', 'lead'];
+
+export function logCycle({ note, done = [], next = '', loop = 'make' } = {}) {
+  if (!String(note || '').trim()) throw new Error('loop log needs --note: what changed, what was decided, what was learned');
+  if (!LOOPS.includes(loop)) throw new Error(`--loop must be one of ${LOOPS.join(', ')}`);
+  return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim() });
+}
+
+/** Each loop's last tick and how long ago, so the lead sees a loop that went quiet. */
+export function status() {
+  return LOOPS.map((loop) => {
+    const last = cycles().filter((c) => (c.loop || 'make') === loop).at(-1);
+    return { loop, last: last?.ts || '', minutes: last ? Math.round((Date.now() - Date.parse(last.ts)) / 60000) : null, note: last?.note || '', next: last?.next || '' };
+  });
+}
+
+export const cycles = () => readLog(LOOP);
+export const recent = (n = 5) => cycles().slice(-n);
+
+/** Days since a cycle last listed `what` in its done list (Infinity if never). */
+export function daysSinceDone(what) {
+  const hit = cycles()
+    .filter((c) => (c.done || []).includes(what))
+    .at(-1);
+  if (!hit) return Number.POSITIVE_INFINITY;
+  return Math.floor((Date.now() - Date.parse(hit.ts)) / 864e5);
+}
+
+/** Agent spend billed to a bet, all time. */
+export function spentOnBet(bet) {
+  return costRows()
+    .filter((r) => r.bet === bet && r.who === 'agent')
+    .reduce((s, r) => s + (r.usd || 0), 0);
+}

@@ -1,0 +1,112 @@
+// The kit as a user gets it: a new project per pack, an adopted repo, and an update, each checked green.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const shipkit = (...a) => execFileSync('node', [path.join(REPO, 'shipkit.mjs'), ...a], { encoding: 'utf8' });
+const kit = (dir, ...a) => spawnSync(path.join(dir, 'kit'), a, { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'shipkit-'));
+
+for (const pack of ['node', 'python']) {
+  test(`a new ${pack} team folder starts green: its code repo committed apart, the guard and the vault in place`, () => {
+    const dir = path.join(tmp(), 'app');
+    shipkit(dir, '--name', 'app', '--pack', pack);
+    const r = kit(dir, 'check');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(execFileSync('git', ['log', '--oneline'], { cwd: dir, encoding: 'utf8' }), /the team folder, from shipkit/);
+    assert.match(execFileSync('git', ['log', '--oneline'], { cwd: path.join(dir, 'repos/app'), encoding: 'utf8' }), /start from shipkit/);
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }), '', 'repos/ is not the team folder\'s to track');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'team/repos.json'), 'utf8')), { app: { kind: 'code', path: 'repos/app' } });
+    assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'team/rules/app.json'), 'utf8')).commands.length);
+    const s = JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8'));
+    assert.ok(JSON.stringify(s.hooks).includes('.kit/hooks/guard.mjs'));
+    assert.ok(s.permissions.deny.every((x) => /^\w+\(\//.test(x)), 'every deny rule is anchored to the team folder');
+    const url = JSON.parse(fs.readFileSync(path.join(dir, 'team/rules/app.json'), 'utf8')).app.url;
+    assert.match(url, /^http:\/\/localhost:(5[1-8]\d\d)$/, 'the app has this project\'s own port, not a shared default');
+    assert.ok(fs.existsSync(path.join(dir, 'team/knowledge/00 Index.md')));
+    assert.ok(!fs.readFileSync(path.join(dir, '.kit/lib/vault.mjs'), 'utf8').includes("'App'"), 'kit code is copied verbatim');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'team/config.json'), 'utf8')).kitVersion, shipkit('--version').trim());
+  });
+}
+
+test('the team makes repos of every kind, each its own git, and checks each', () => {
+  const dir = path.join(tmp(), 'kinds');
+  shipkit(dir, '--name', 'kinds', '--pack', 'node');
+  for (const k of ['prototype', 'design', 'doc']) assert.equal(kit(dir, 'repo', 'new', k, '--kind', k).status, 0);
+  assert.match(kit(dir, 'repo').stdout, /prototype\s+prototype/);
+  assert.ok(fs.existsSync(path.join(dir, 'repos/prototype/.git')));
+  fs.writeFileSync(path.join(dir, 'repos/doc/guide.md'), 'See [setup](setup.md).\n');
+  const r = kit(dir, 'check', '--static');
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /FAIL reference doc:guide\.md:1/);
+  const c = kit(dir, 'commit', '-m', 'a guide');
+  assert.notEqual(c.status, 0, 'a red repo is not committed');
+  fs.writeFileSync(path.join(dir, 'repos/doc/guide.md'), '# Guide\n');
+  assert.match(kit(dir, 'commit', '-m', 'a guide').stdout, /committed 1 file\(s\) in doc/);
+});
+
+test('adopt makes a team folder beside a repo and links it without changing it', () => {
+  const dir = tmp();
+  const repo = path.join(dir, 'legacy');
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'legacy', scripts: { test: 'node --test' } }));
+  fs.writeFileSync(path.join(repo, 'src/index.js'), 'export const x = 1;\n');
+  fs.writeFileSync(path.join(repo, 'CLAUDE.md'), '# Legacy\n');
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  execFileSync('git', ['add', '-A'], { cwd: repo });
+  execFileSync('git', ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'legacy'], { cwd: repo });
+  const before = execFileSync('git', ['status', '--porcelain', '--ignored'], { cwd: repo, encoding: 'utf8' });
+  shipkit('--adopt', repo);
+  const team = `${repo}-team`;
+  assert.equal(execFileSync('git', ['status', '--porcelain', '--ignored'], { cwd: repo, encoding: 'utf8' }), before, 'nothing in the repo changed');
+  assert.equal(fs.readFileSync(path.join(repo, 'CLAUDE.md'), 'utf8'), '# Legacy\n');
+  assert.equal(fs.realpathSync(path.join(team, 'repos/legacy')), fs.realpathSync(repo));
+  const reg = JSON.parse(fs.readFileSync(path.join(team, 'team/repos.json'), 'utf8'));
+  assert.equal(reg.legacy.kind, 'code');
+  assert.ok(reg.legacy.linked);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(team, 'team/rules/legacy.json'), 'utf8')).roots, ['src']);
+  const s = JSON.parse(fs.readFileSync(path.join(team, '.claude/settings.json'), 'utf8'));
+  assert.ok(s.permissions.additionalDirectories.includes(repo));
+  assert.ok(s.permissions.allow.includes('Bash(npm *)'));
+  assert.match(kit(team, 'agenda').stdout, /learn legacy/);
+});
+
+test('update replaces the kit, anchors old deny rules, removes retired files, and reports the versions', () => {
+  const dir = path.join(tmp(), 'up');
+  shipkit(dir, '--name', 'up', '--pack', 'node');
+  fs.writeFileSync(path.join(dir, '.kit/lib/retired.mjs'), '');
+  const cfg = path.join(dir, 'team/config.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), kitVersion: '0.0.1' }));
+  const sp = path.join(dir, '.claude/settings.json');
+  const s = JSON.parse(fs.readFileSync(sp, 'utf8'));
+  s.permissions.deny.push('Edit(.kit/**)', 'Edit(team/ledger/**)', 'Bash(rm -rf *)');
+  fs.writeFileSync(sp, JSON.stringify(s));
+  // an old kit's skill the team never touched, and a skill the team edited
+  const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' });
+  const skill = (n) => path.join(dir, '.claude/skills', n, 'SKILL.md');
+  const seedSkill = (n) => fs.readFileSync(path.join(REPO, 'seed/.claude/skills', n, 'SKILL.md'), 'utf8');
+  fs.writeFileSync(skill('design'), 'old kit text\n');
+  g('add', '-A');
+  g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'kit 0.0.0 → 0.0.1');
+  fs.writeFileSync(skill('ask'), `${seedSkill('ask')}\nthe team's own rule\n`);
+  g('add', '-A');
+  g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'L-1: a lesson in /ask');
+  const out = shipkit('--update', dir);
+  assert.match(out, /kit 0\.0\.1 → \d+\.\d+\.\d+/);
+  assert.equal(fs.readFileSync(skill('design'), 'utf8'), seedSkill('design'), 'the kit replaces its own untouched copy');
+  assert.equal(fs.readFileSync(skill('ask'), 'utf8'), seedSkill('ask'), "the kit's skills are the kit's: an edited one is replaced too");
+  assert.match(fs.readFileSync(path.join(dir, 'team/skills/ask.before-kit.md'), 'utf8'), /the team's own rule/, "and the team's version is kept to distill");
+  assert.match(fs.readFileSync(path.join(dir, 'team/bets/inbox.jsonl'), 'utf8'), /took back the skills ask[\s\S]*team\/skills\/<name>\.md/);
+  assert.match(seedSkill('ask'), /team\/skills\/ask\.md/, 'each kit skill reads the team\'s own rules first');
+  assert.ok(!fs.existsSync(path.join(dir, '.kit/lib/retired.mjs')));
+  const deny = JSON.parse(fs.readFileSync(sp, 'utf8')).permissions.deny;
+  assert.ok(!deny.includes('Edit(.kit/**)') && !deny.includes('Edit(team/ledger/**)'), 'the unanchored rules that blocked a kit in a subfolder are gone');
+  assert.ok(deny.includes('Edit(/.kit/**)') && deny.includes('Bash(rm -rf *)'), 'the anchored ones and the project\'s own stay');
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }), '', 'the update commits itself');
+  assert.equal(kit(dir, 'check').status, 0);
+});

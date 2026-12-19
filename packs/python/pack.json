@@ -1,0 +1,29 @@
+{
+  "about": "Python 3.11+, zero dependencies: unittest, http.server. Add a framework, ruff or mypy as a design decision when a bet needs it, and add their commands here.",
+  "config": {
+    "swarm": {
+      "setup": "",
+      "linkDeps": [
+        ".venv"
+      ]
+    }
+  },
+  "allowedTools": [
+    "Bash(python3 *)"
+  ],
+  "rules": {
+    "commands": [
+      "python3 -m unittest discover -s app -p 'test_*.py' -t ."
+    ],
+    "exemplars": {
+      "contract": "app/contracts/greeting.py",
+      "rule and its test": "app/core/test_greeting.py",
+      "adapter": "app/adapters/clock.py",
+      "surface": "app/surfaces/http.py"
+    },
+    "app": {
+      "start": "python3 -m app.surfaces.http",
+      "url": "http://localhost:4000"
+    }
+  }
+}
