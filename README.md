@@ -13,12 +13,25 @@ git clone https://github.com/minhlucvan/shipkit && cd shipkit
 node shipkit.mjs ../pipes --name pipes --pack node
 ```
 
-Open `../pipes` in [Claude Code](https://claude.com/claude-code), then:
+Then open the `../pipes` folder in [Claude Code](https://claude.com/claude-code) and use two sessions (two chats in
+the same folder):
+
+**1. Your chat with the team.** Start the interview here, and come back to this chat whenever you want to talk to
+the team:
 
 ```
-/ask interview me        # about 15 minutes: your idea, your users, what success looks like
-/loop /lead              # in a second session: the team starts, and keeps going
+/ask interview me
 ```
+
+**2. The team's own session.** Open a second session in the same folder and start the team in it. It keeps running
+on its own, so leave it open:
+
+```
+/loop /lead
+```
+
+Why two? The team's session is busy working around the clock. Your chat stays free for questions, answers and
+feedback, without interrupting it.
 
 ## How it works
 

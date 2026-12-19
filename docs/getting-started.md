@@ -79,7 +79,8 @@ uncommitted edit to your files. See [configuration](configuration.md) for models
 
 ## 5. Start the team
 
-In a **new** session in the same folder:
+Open a **second** session in the same folder (keep the first one: it is your chat with the team) and start the
+team there. It keeps running on its own, so leave it open:
 
 ```
 /loop /lead
