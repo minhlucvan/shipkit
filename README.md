@@ -20,7 +20,7 @@ the same folder):
 the team:
 
 ```
-/ask interview me
+/ask kickoff
 ```
 
 **2. The team's own session.** Open a second session in the same folder and start the team in it. It keeps running

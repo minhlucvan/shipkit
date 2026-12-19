@@ -149,6 +149,8 @@ test('the guard hook audits every call and refuses writes into kit state, failin
   assert.equal(run(call('Edit', { file_path: 'product/vision.md' })).status, 0, 'the owner, in an open session, is asked by the harness');
   assert.equal(run(call('Edit', { file_path: 'product/vision.md' }), { KIT_RUN: '1' }).status, 2, 'an unattended cycle never edits it');
   assert.equal(run(call('Bash', { command: './kit outbox approve R-1' }), { KIT_RUN: '1' }).status, 2);
+  assert.equal(run(call('Bash', { command: 'KIT_TRANSCRIPTS=/tmp/fake ./kit outbox approve R-1 --via-chat --quote yes --relay ask' })).status, 2, 'the owner\'s chats cannot be swapped for fake ones');
+  assert.equal(run(call('Bash', { command: 'echo {} >> ~/.claude/projects/x/s.jsonl' })).status, 2, 'or written into');
   assert.equal(run('not json').status, 2);
   const log = fs.readFileSync(path.join(tmp, 'team/ledger/tools.jsonl'), 'utf8').trim().split('\n');
   assert.ok(log.length >= 7 && log.some((l) => JSON.parse(l).refused));

@@ -2,6 +2,17 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.8.0 (2026-12-20)
+
+- **Answer in your own words, with no request numbers.** "go with A", "it's good", "no: the tiles are too small".
+  `/ask` works out which request you mean, and asks by name only when two could fit. The portal shows answers the
+  same way.
+- **Safer than before.** A decision from chat used to need the request's id in the quote, which any agent could
+  type. Now the kit checks the quote against what the owner actually typed in this folder's Claude Code chats
+  in the last day, and the guard refuses commands that point the kit at other chat files or write into them.
+- **`/ask kickoff`** starts a project (it was `/ask interview me`).
+- From `--update`: the new `/ask` skill and the check. Nothing to do.
+
 ## 2.7.1 (2026-12-20)
 
 - **Fixed: two kit folders never reached git.** The build skill (`.claude/skills/build/`) was hidden by a common

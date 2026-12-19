@@ -1,6 +1,6 @@
 # Brief: {{title}}
 
-The owner's interview, in their words. `/ask` writes it from one conversation (`/ask interview me`) and the owner
+The owner's interview, in their words. `/ask` writes it from one conversation (`/ask kickoff`) and the owner
 says yes before it is saved. The team reads it before anything else and never edits it; a change is a new interview
 or the owner's own edit.
 

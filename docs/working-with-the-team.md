@@ -11,12 +11,12 @@ work.
 
 | You want to | Say |
 |---|---|
-| start a project | `/ask interview me` |
+| start a project | `/ask kickoff` |
 | give an idea or a change | `/ask here is my idea: …`, `/ask note this: …` |
 | report something broken | `/ask this is broken: on my phone the menu covers the board` |
 | know where things stand | `/ask brief me`, `/ask what's waiting for me?`, `/ask what did it cost this week?` |
 | think something through | `/ask research …`, `/ask brainstorm with me: …`, `/ask compare these two approaches` |
-| answer a request | `/ask R-20261219-07: B`, `/ask R-… is good`, `/ask R-… no: <what is wrong>` |
+| answer a request | `/ask B`, `/ask it's good`, `/ask no: <what is wrong>` (no request numbers: `/ask` knows which one you mean) |
 | steer the team | `/ask tell the team to make the art warmer`, `/ask tell the checker to be harsher on load time` |
 
 Research and brainstorming stay with you until you say otherwise. On your yes, `/ask` keeps the result as a sourced
@@ -26,7 +26,7 @@ note in `product/notes/` and sends the idea to the team.
 
 Every request arrives in the same shape, a **review pack**: one page with the ask first, then the problem, the
 evidence with links, two or three options side by side, the team's recommendation and why, and the cost. Open it
-in the portal, or ask `/ask what does R-… look like`.
+in the portal, or ask `/ask show me the proposal`.
 
 | Request | When | Good answers |
 |---|---|---|

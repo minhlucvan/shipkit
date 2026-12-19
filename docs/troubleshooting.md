@@ -23,7 +23,7 @@ session from a timer, you see a card to click instead. `./kit loop status` shows
 **Something waits for me that I did not expect.**
 Every request comes with options and a recommendation. Answering with the recommendation is always safe. A request
 that no longer applies (the team moved past it) can be withdrawn by the team. Ask
-`/ask is R-… still needed?`.
+`/ask is the level select request still needed?`.
 
 **The checker's scores look too kind or too harsh.**
 Tell it: `/ask tell the checker to be harsher on load time on old phones`. The method itself lives in

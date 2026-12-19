@@ -14,7 +14,7 @@ export const PACK = 'team/packs/kickoff.md';
 // each phase: the file it leaves, the sections that file needs, the loop that does it, and how
 export const PHASES = [
   { key: 'interview', path: BRIEF, loop: 'lead', sections: ['The idea', 'Who it is for', 'Their problem today', 'What success looks like', 'Must have and must not', 'Constraints', 'Taste', 'What I decide'],
-    how: 'the owner\'s interview: ask the owner to run "/ask interview me" (one sitting, about 15 minutes, one question at a time); /ask writes product/brief.md, vision.md, users.md and non-goals.md in their words' },
+    how: 'the owner\'s interview: ask the owner to run "/ask kickoff" (one sitting, about 15 minutes, one question at a time); /ask writes product/brief.md, vision.md, users.md and non-goals.md in their words' },
   { key: 'research', path: 'team/research/kickoff.md', loop: 'make', sections: ['Users', 'Market and rivals', 'What we can build on', 'Risks', 'Answers to the open questions'],
     how: '/research kickoff: real users\' words, rivals and their prices, what exists to build on (libraries, APIs, assets), the risks; every claim with its link; the vault gets a note for each kind of user, each rival, each domain rule and each source (./kit kb new user|rival|domain|source)' },
   { key: 'directions', path: 'team/design/directions.md', loop: 'make', sections: ['Directions', 'Our pick'],
@@ -78,7 +78,7 @@ export function tasks(bets = []) {
   const row = (ph, p = 1) => ({ p, kind: 'kickoff', loop: ph.loop, what: `kickoff, ${ph.key}: ${ph.problem}`, why: 'every project starts like a studio engagement: understand the owner, research, propose, sign off once, then run on its own', cmd: ph.how });
   if (interview.problem) {
     rows.push(row(interview));
-    rows.push({ p: 1, kind: 'kickoff', loop: 'make', what: 'kickoff: waiting for the owner\'s interview', why: 'nothing is researched or built before the team knows what the owner wants', cmd: 'log the cycle as quiet: "waiting for the owner\'s interview (/ask interview me)"' });
+    rows.push({ p: 1, kind: 'kickoff', loop: 'make', what: 'kickoff: waiting for the owner\'s interview', why: 'nothing is researched or built before the team knows what the owner wants', cmd: 'log the cycle as quiet: "waiting for the owner\'s interview (/ask kickoff)"' });
     return rows;
   }
   const open = s.phases.slice(1).filter((ph) => ph.problem);

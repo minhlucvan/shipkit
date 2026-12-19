@@ -26,7 +26,7 @@ Every project starts as a studio engagement starts: understand the client, resea
 `./kit kickoff` shows the phases and the agenda gives each loop its next one; nothing reaches building before the
 owner signs the proposal off (`./kit bet advance` refuses).
 1. **Interview.** Until `product/brief.md` is written, ask the owner once (PushNotification and your reply): "run
-   `/ask interview me`, about fifteen minutes". Start no loop that would only wait; make logs quiet.
+   `/ask kickoff`, about fifteen minutes". Start no loop that would only wait; make logs quiet.
 2. **Staff the kickoff.** Read the brief, then decide who does the discovery: for most products an analyst (users,
    market, rivals) and an architect; add a designer for a product people look at. Create them with
    `./kit agent new NAME --description "Use when ..."` and start make; it runs research, directions and

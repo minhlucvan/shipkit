@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
+import { chats, said } from './said.mjs';
 
 let tmp;
 before(() => {
@@ -12,6 +13,7 @@ before(() => {
   fs.writeFileSync(path.join(tmp, 'team/config.json'), JSON.stringify({ name: 't', caps: { constitutionLines: 5, skills: 1, skillLines: 3 }, budget: { perCycleUsd: 1, perDayUsd: 3 } }));
   fs.writeFileSync(path.join(tmp, 'CLAUDE.md'), 'a\nb\n');
   process.env.KIT_ROOT = tmp;
+  chats(tmp);
 });
 
 const lib = (m) => import(`../lib/${m}.mjs`);
@@ -41,7 +43,10 @@ describe('outbox', () => {
     const outbox = await lib('outbox');
     const r = outbox.add('Signup: one step or three', { recommend: 'one step', options: ['one step', 'three steps'], detail: 'one step: faster, fewer fields; three: more data' });
     await assert.rejects(outbox.decide(r.id, 'approved', { interactive: false }), /owner's/);
-    await assert.rejects(outbox.decide(r.id, 'approved', { viaChat: true, quote: 'yes ship it', relay: 'ask' }), /must name/);
+    await assert.rejects(outbox.decide(r.id, 'approved', { viaChat: true, quote: 'yes ship it', relay: 'ask' }), /not in anything the owner typed/, 'an agent cannot put words in the owner\'s mouth');
+    const fake = { type: 'user', timestamp: new Date().toISOString(), rowSource: 'local', message: { role: 'user', content: 'yes ship it' } };
+    fs.appendFileSync(path.join(process.env.KIT_TRANSCRIPTS, 'started.jsonl'), `${JSON.stringify(fake)}\n`);
+    await assert.rejects(outbox.decide(r.id, 'approved', { viaChat: true, quote: 'yes ship it', relay: 'ask' }), /not in anything/, 'nor through a session it started with those words');
     await assert.rejects(outbox.decide(r.id, 'approved', { viaChat: true, quote: `ok ${r.id}` }), /--relay/);
     assert.equal(outbox.get(r.id).status, 'open');
     assert.equal(outbox.tasks().length, 0);
@@ -49,9 +54,10 @@ describe('outbox', () => {
   test('a quoted chat decision is recorded, then acted on and closed', async () => {
     const outbox = await lib('outbox');
     const [r] = outbox.openItems();
-    const d = await outbox.decide(r.id, 'approved', { viaChat: true, quote: `approve ${r.id}`, relay: 'ask' });
+    said('one step is good, ship it');
+    const d = await outbox.decide(r.id, 'approved', { viaChat: true, quote: 'One step is good', relay: 'ask' });
     assert.equal(d.decidedBy, 'owner (chat, relayed by ask)');
-    assert.equal(outbox.get(r.id).ownerQuote, `approve ${r.id}`);
+    assert.equal(outbox.get(r.id).ownerQuote, 'One step is good', 'no id to type: the owner\'s own words');
     assert.equal(outbox.tasks()[0].p, 1);
     await assert.rejects(outbox.decide(r.id, 'denied', { viaChat: true, quote: r.id, relay: 'ask' }), /not open/);
     outbox.done(r.id, { note: 'shipped' });

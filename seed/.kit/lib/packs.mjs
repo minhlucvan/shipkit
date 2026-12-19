@@ -98,7 +98,7 @@ code{font-size:14px}pre{overflow-x:auto;background:var(--card);padding:12px;bord
 
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body><main>${body}</main></body></html>`;
 
-const answerHow = (r) => `Answer in <code>/ask</code>: “${r.kind === 'release' ? `${r.id} is good` : `${r.id}: ${esc(r.recommend || r.options?.[0] || 'yes')}`}”, or say what to change.`;
+const answerHow = (r) => `Answer in <code>/ask</code> in your own words: “${r.kind === 'release' ? 'it is good' : esc(r.recommend || r.options?.[0] || 'yes')}”, or say what to change.`;
 
 function packPage(r) {
   const rel = r.pack;

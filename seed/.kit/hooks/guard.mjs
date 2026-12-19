@@ -12,6 +12,8 @@ const PROTECTED = [/^team\/ledger\//, /^team\/bets\//, /^\.kit\/(?!state\/)/, /^
 // The owner's files: in an open session the harness asks the owner (settings "ask"); an unattended run never edits them.
 const OWNER = /^product\/(brief|vision|users|non-goals)\.md$/;
 const unattended = () => Boolean(process.env.KIT_RUN || process.env.KIT_JUDGE_RUN || process.env.KIT_WORKER);
+// the owner's Claude Code transcripts prove what they typed: no command redirects or edits them
+const CHATS = /\b(KIT_TRANSCRIPTS|CLAUDE_CONFIG_DIR)\s*=|(>>?|\btee\b|\bcp\b|\bmv\b|\brm\b|\bsed\s+-i\b)[^|;&]*\.claude\/projects\//;
 const OWNER_ONLY = /\boutbox\s+(approve|deny|answer)\b|\brepo\s+link\b/;
 // Paths are matched from the project root only ("./team/ledger/", not "seed/team/ledger/"), so a project that develops
 // a kit in a subfolder is not blocked, and the running kit is still protected.
@@ -76,6 +78,7 @@ function decide(call, rootDir) {
     if (SECRET_IN_CMD.test(shell)) return 'this command touches .env, the owner\'s secrets: use them through a tool (./kit tool NAME)';
     if (WRITES_INTO.test(shell)) return 'this command writes into the kit\'s state (team/ledger/, team/bets/, .kit/, team/config.json or team/repos.json): use ./kit';
     if (OWNER_ONLY.test(cmd) && unattended()) return 'only the owner decides outbox requests and links repos';
+    if (CHATS.test(shell)) return 'the owner\'s chats are how the kit knows their words: never point the kit elsewhere or write into them';
   }
   return '';
 }

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
+import { chats, said } from './said.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -32,6 +33,7 @@ before(() => {
     g('-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'base');
   }
   process.env.KIT_ROOT = tmp;
+  chats(tmp);
 });
 
 test('evidence caps confidence; a large bet asks the owner if it is worth exploring; a miss asks keep, change or drop', async () => {
@@ -47,6 +49,7 @@ test('evidence caps confidence; a large bet asks the owner if it is worth explor
   assert.throws(() => bets.advance(b.id), /Worth exploring\?/);
   put('team/packs/d.md', '## The ask\nWorth exploring?\n## Problem\np\n## Evidence\n- `team/research/x.md`\n## Options\n### Yes\ny\n### No\nn\n## Recommendation\nno\n## Cost\n$30\n');
   const d = outbox.add('Worth exploring?', { kind: 'discovery', bet: b.id, pack: 'team/packs/d.md', options: ['yes', 'no'], recommend: 'no' });
+  said(`${d.id} no`);
   await outbox.decide(d.id, 'denied', { viaChat: true, quote: `${d.id} no`, relay: 'ask', note: 'not now' });
   assert.match(agenda.build().rows.find((r) => r.what.startsWith(d.id)).cmd, /bet drop/);
   bets.drop(b.id, { reason: 'owner: not now' });
@@ -96,7 +99,7 @@ test('a project starts with a kickoff: the interview, research, directions, arch
   assert.equal(kickoff.signedOff([]), true, 'a project from before the kickoff is not held up');
   put('product/brief.md', fs.readFileSync(path.join(SEED, 'product/brief.md'), 'utf8'));
   const rows = () => agenda.build().rows.filter((r) => r.kind === 'kickoff');
-  assert.match(rows().find((r) => r.loop === 'lead').cmd, /\/ask interview me/);
+  assert.match(rows().find((r) => r.loop === 'lead').cmd, /\/ask kickoff/);
   assert.match(rows().find((r) => r.loop === 'make').cmd, /quiet/, 'make waits for the interview');
   const doc = (secs, extra = '') => secs.map((s) => `## ${s}\n\nwritten from the owner's words and the evidence${extra}\n`).join('\n');
   put('product/brief.md', `# Brief\n\n${doc(kickoff.PHASES[0].sections)}`);
@@ -119,6 +122,7 @@ test('a project starts with a kickoff: the interview, research, directions, arch
   const r = outbox.add('Kickoff: our proposal', { kind: 'kickoff', pack: 'team/packs/kickoff.md', options: ['go with A', 'go with B'], recommend: 'go with A' });
   assert.deepEqual(rows(), [], 'filed: the team waits for the sign-off, prototyping meanwhile');
   assert.match(bets.blockers({ ...b, stage: 'designed' }).join(' '), /kickoff is not signed off/);
+  said(`${r.id} go with A`);
   await outbox.decide(r.id, 'approved', { viaChat: true, quote: `${r.id} go with A`, relay: 'ask' });
   assert.equal(kickoff.signedOff(bets.all()), true);
   assert.doesNotMatch(bets.blockers({ ...b, stage: 'designed' }).join(' '), /kickoff/);

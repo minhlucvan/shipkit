@@ -46,7 +46,7 @@ You will mostly read `product/` and the portal. Everything in `team/` is the tea
 Open the folder in Claude Code and talk to `/ask`, your assistant:
 
 ```
-/ask interview me
+/ask kickoff
 ```
 
 Like a studio's first meeting with a client, it asks one question at a time for about fifteen minutes: the idea,
@@ -56,7 +56,7 @@ answer: it becomes a question for the team's research. You bring the idea and th
 
 `/ask` plays it back as `product/brief.md` in your words, and saves it with `vision.md`, `users.md` and
 `non-goals.md` when you say yes. Claude Code also asks your permission before it writes. Already know exactly what
-you want? Say it in one go (`/ask interview me: here is my idea…`) and it only asks what is missing.
+you want? Say it in one go (`/ask kickoff: here is my idea…`) and it only asks what is missing.
 
 Not sure what you want yet? Ask for help first:
 
@@ -95,7 +95,7 @@ What happens next:
    architecture. The lead designs the team and how it will work on *this* product.
 2. **One proposal.** You get the *Kickoff* review pack: the directions side by side, the team's pick, how it will
    be built, the team and its way of working, and **milestone 1**: what you will get, when, and what it costs.
-   Answer `/ask R-… go with A`, or `change: …`. Nothing is built before you sign it off. (`./kit kickoff` shows
+   Answer in your own words: `/ask go with A`, or `/ask change: …`. Nothing is built before you sign it off. (`./kit kickoff` shows
    where the kickoff is.)
 3. **The team runs on its own.** Milestone 1 becomes tickets. For anything large or with new screens, you may get a
    *"Which direction?"* pack later. Nothing else needs you.
@@ -123,12 +123,13 @@ phone if Claude's notifications are on.
 
 ## 7. Answer and give feedback
 
-Answer in your own words, in `/ask`, naming the request:
+Answer in your own words, in `/ask`. No request numbers to type: `/ask` knows which request you mean, and asks
+by name only if two could fit.
 
 ```
-/ask R-20261219-04 work this way
-/ask R-20261219-07: B, but with A's colours
-/ask R-20261219-09 no: on my phone the tiles are too small to tap, and level 3 felt impossible
+/ask go with A
+/ask B, but with A's colours
+/ask no: on my phone the tiles are too small to tap, and level 3 felt impossible
 ```
 
 A "no" is the most useful answer you can give. Your words become a test the product must pass from then on, and the

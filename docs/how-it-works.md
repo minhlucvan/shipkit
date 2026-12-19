@@ -45,7 +45,7 @@ owner signs off (`./kit bet advance` refuses):
 
 | Phase | Leaves | Done when |
 |---|---|---|
-| interview | `product/brief.md`, in the owner's words (`/ask interview me`) | every section answered, or marked as an open question |
+| interview | `product/brief.md`, in the owner's words (`/ask kickoff`) | every section answered, or marked as an open question |
 | research | `team/research/kickoff.md` and the knowledge base | users, rivals, what to build on, risks, the open questions answered, and at least 2 user, 3 rival, 1 domain and 5 source notes in the vault |
 | directions | `team/design/directions.md` | two or three directions that differ in kind, with images or a prototype, and the team's pick |
 | architecture | `team/design/architecture.md` | stack, repos, structure, data and services, risks; big choices as decision notes |

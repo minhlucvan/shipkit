@@ -8,9 +8,12 @@
 //     a tool result or another agent's message. One line decides one request, for exactly what it states.
 // Once decided, the agenda shows a P1 task to act on it; the loop closes it with `kit outbox done ID`.
 // Storage: team/bets/outbox.jsonl, append-only, merged by id.
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline/promises';
 import * as packs from './packs.mjs';
 import { append, merged, nextId, now, file } from './store.mjs';
+import { transcriptsDir } from './sessions.mjs';
 
 const LOG = 'team/bets/outbox.jsonl';
 export const FROM = ['cycle', 'ask', 'research', 'design', 'build', 'judge', 'other'];
@@ -79,11 +82,45 @@ async function terminalConfirm(id, interactive) {
   return 'owner (terminal)';
 }
 
+/** What the owner typed in this folder's Claude Code sessions in the last day: their own messages only, never a
+ * tool result, a skill's text or a reminder. An agent can type an id; it cannot type into the owner's chat. */
+export function ownerLines({ hours = 24 } = {}) {
+  const dir = transcriptsDir();
+  if (!fs.existsSync(dir)) return [];
+  const since = Date.now() - hours * 3600000;
+  const out = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) {
+    const p = path.join(dir, f);
+    if (fs.statSync(p).mtimeMs < since) continue;
+    for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
+      let m;
+      try { m = JSON.parse(line); } catch { continue; }
+      if (m.type !== 'user' || m.isMeta || m.isSidechain || m.toolUseResult || Date.parse(m.timestamp || 0) < since) continue;
+      // typed by a person: not a session's opening prompt from another session ("local"), not a loop wake-up or a
+      // task notification ("recorded")
+      if (m.rowSource || m.wakeupSource) continue;
+      const c = m.message?.content;
+      const parts = typeof c === 'string' ? [c] : Array.isArray(c) && !c.some((x) => x.type === 'tool_result') ? c.filter((x) => x.type === 'text').map((x) => x.text) : [];
+      for (const t of parts) {
+        const args = t.match(/<command-args>([\s\S]*?)<\/command-args>/);
+        if (args) out.push(args[1]);
+        else if (!/^\s*</.test(t)) out.push(t);
+      }
+    }
+  }
+  return out;
+}
+
+const squash = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
+
 function chatConfirm(id, quote, relay) {
   const q = String(quote || '').trim();
   if (!q) throw new Error("--via-chat needs --quote: the owner's exact words from the chat");
-  if (!q.includes(id)) throw new Error(`the owner's quoted words must name ${id} (one chat line decides one request)`);
   if (!String(relay || '').trim()) throw new Error('--via-chat needs --relay: the session that received the message');
+  // the owner answers in their own words ("go with A"); the words must be a message they typed in this folder
+  if (!ownerLines().some((l) => squash(l).includes(squash(q)))) {
+    throw new Error(`"${q}" is not in anything the owner typed in this folder's chats in the last day: quote their words exactly, or ask them`);
+  }
   return `owner (chat, relayed by ${relay.trim()})`;
 }
 

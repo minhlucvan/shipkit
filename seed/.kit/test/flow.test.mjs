@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
+import { chats, said } from './said.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -39,6 +40,7 @@ console.log('done');`,
   put('product/quality.md', '# Quality\n\n## The hardest user\n\nA power user on an old phone.\n\n## Method\n\nSign up cold, twice.\n\n## Dimensions\n\n| Dimension | 10 looks like | How the player tests it |\n|---|---|---|\n| task | done in a minute | cold, timed |\n| feel | instant | fast taps |\n| look | finished | compare |\n| clarity | obvious | hesitations |\n| delight | comes back | tomorrow? |\n| robustness | unbreakable | abuse |\n');
   put('product/journeys/signup.md', '# Signup\nGiven a visitor\nWhen they sign up\nThen they see their dashboard\n');
   process.env.KIT_ROOT = tmp;
+  chats(tmp);
 });
 
 test('a bet moves only when its gate passes, and the owner sees only the delivery', async () => {
@@ -90,6 +92,7 @@ test('a bet moves only when its gate passes, and the owner sees only the deliver
   assert.throws(() => bets.advance(b.id), /deliver it/);
   const d1 = judge.deliver(b.id);
   assert.equal(outbox.openItems().length, 1);
+  said(`${d1.id} no: the button is hidden on mobile`);
   await outbox.decide(d1.id, 'denied', { viaChat: true, quote: `${d1.id} no: the button is hidden on mobile`, relay: 'ask', note: 'button hidden on mobile' });
   assert.equal(outbox.tasks()[0].kind, 'feedback');
   assert.match(outbox.tasks()[0].cmd, /rework/);
@@ -101,6 +104,7 @@ test('a bet moves only when its gate passes, and the owner sees only the deliver
   await judge.run(b.id, { kind: 'product' });
   bets.advance(b.id, { verdict: (k) => judge.latest(b.id, k) });
   const d2 = judge.deliver(b.id);
+  said(`${d2.id} good`);
   await outbox.decide(d2.id, 'approved', { viaChat: true, quote: `${d2.id} good`, relay: 'ask' });
   bets.advance(b.id);
   outbox.done(d2.id);
@@ -137,6 +141,7 @@ test('new screens need the owner preview; a large bet needs their spend decision
   put('team/packs/c.md', '## The ask\nWhich direction?\n## Problem\np\n## Evidence\n- [reviews](https://example.com)\n## Options\n### A\n![a](a.png)\n### B\nb\n## Recommendation\nA\n## Cost\n$4\n');
   const con = outbox.add('Which direction?', { kind: 'concepts', bet: b.id, pack: 'team/packs/c.md', options: ['A', 'B'], recommend: 'A' });
   assert.throws(() => bets.advance(b.id), /concepts is with the owner/);
+  said(`${con.id}: B`);
   await outbox.decide(con.id, 'answered', { viaChat: true, quote: `${con.id}: B`, answer: 'B', relay: 'ask' });
   bets.advance(b.id);
   const packs = await lib('packs');
@@ -147,6 +152,7 @@ test('new screens need the owner preview; a large bet needs their spend decision
   assert.doesNotThrow(() => { try { bets.advance(b.id); } catch (e) { if (/new screens: show them/.test(e.message)) throw e; } }, 'the concepts pick stands in for the preview');
   const s = outbox.add(`Spend: ${b.title}`, { kind: 'spend', bet: b.id, detail: 'a guided tour' });
   assert.throws(() => bets.advance(b.id), /the spend is with the owner/);
+  said(`${s.id} go`);
   await outbox.decide(s.id, 'approved', { viaChat: true, quote: `${s.id} go`, relay: 'ask' });
   bets.advance(b.id);
   assert.equal(bets.get(b.id).stage, 'building');
