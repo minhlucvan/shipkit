@@ -52,6 +52,28 @@ test('the team makes repos of every kind, each its own git, and checks each', ()
   assert.match(kit(dir, 'commit', '-m', 'a guide').stdout, /committed 1 file\(s\) in doc/);
 });
 
+test('repo new commits its own registration, so a cycle cut off after it never stops the loop', () => {
+  const dir = path.join(tmp(), 'reg');
+  shipkit(dir, '--name', 'reg', '--pack', 'node');
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' });
+  fs.mkdirSync(path.join(dir, 'team/research'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'team/research/kickoff.md'), '# the cycle\'s own work, not committed yet\n');
+  assert.equal(kit(dir, 'repo', 'new', 'concepts', '--kind', 'prototype').status, 0);
+  assert.equal(git('status', '--porcelain', '--', 'team/repos.json', 'team/rules/concepts.json'), '', 'the registration is committed');
+  assert.match(git('log', '-1', '--format=%s'), /^kit: repo concepts \(prototype\)/);
+  assert.match(git('status', '--porcelain'), /team\/research\//, 'the cycle\'s own work stays for its own commit');
+  assert.doesNotMatch(kit(dir, 'agenda').stdout, /protected/, 'nothing stops the next cycle');
+  // a hand edit of the owner's would be laundered into the kit's commit: refuse instead
+  const reg = JSON.parse(fs.readFileSync(path.join(dir, 'team/repos.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'team/repos.json'), `${JSON.stringify({ ...reg, mine: { kind: 'doc', path: 'repos/mine' } }, null, 2)}\n`);
+  const head = git('rev-parse', 'HEAD');
+  const r = kit(dir, 'repo', 'new', 'sketches', '--kind', 'prototype');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^kit: team\/repos\.json has an uncommitted edit/);
+  assert.equal(git('rev-parse', 'HEAD'), head, 'nothing committed');
+  assert.ok(!fs.existsSync(path.join(dir, 'repos/sketches')), 'nothing made');
+});
+
 test('adopt makes a team folder beside a repo and links it without changing it', () => {
   const dir = tmp();
   const repo = path.join(dir, 'legacy');

@@ -97,8 +97,9 @@ function register(name, rec, rulesInit) {
   if (!fs.existsSync(rulesFile(name))) writeJson(rulesFile(name), withPort(rulesInit, name));
 }
 
-function commitAll(dir, message) {
-  const g = (a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const gitIn = (dir) => (a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+function author(g) {
   const who = (k, d) => {
     try {
       return g(['config', k]) || d;
@@ -106,8 +107,23 @@ function commitAll(dir, message) {
       return d;
     }
   };
+  return ['-c', `user.name=${who('user.name', 'shipkit')}`, '-c', `user.email=${who('user.email', 'shipkit@localhost')}`];
+}
+
+function commitAll(dir, message) {
+  const g = gitIn(dir);
   g(['add', '-A']);
-  g(['-c', `user.name=${who('user.name', 'shipkit')}`, '-c', `user.email=${who('user.email', 'shipkit@localhost')}`, 'commit', '-qm', message]);
+  g([...author(g), 'commit', '-qm', message]);
+}
+
+/** The team folder's git, when it has one with a first commit; null otherwise (an init still in progress). */
+function teamGit() {
+  const g = gitIn(root());
+  try {
+    return g(['rev-parse', '--show-toplevel']) === fs.realpathSync(root()) && g(['rev-parse', '--verify', '-q', 'HEAD']) ? g : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A new repo in repos/NAME from the kind's template, with its own git and its rules in team/rules/NAME.json. */
@@ -116,12 +132,23 @@ export function create(name, { kind = 'code', git: init = true } = {}) {
   if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`repos/${name} exists and is not empty: link it instead`);
   const tpl = path.join(TEMPLATES, kind);
   const rulesInit = readJson(path.join(tpl, 'rules.json'), {});
+  // the registration is the kit's own write: it commits it at once, so a cycle cut off after this never leaves a
+  // protected file dirty (that stops every loop). An edit already there is someone else's: refuse, never sweep it in.
+  const g = init ? teamGit() : null;
+  const own = [REG, path.relative(root(), rulesFile(name))];
+  const status = g ? execFileSync('git', ['status', '--porcelain', '-z', '--', ...own], { cwd: root(), encoding: 'utf8' }) : '';
+  const dirty = status.split('\0').filter(Boolean).map((l) => l.slice(3));
+  if (dirty.length) throw new Error(`${dirty.join(' and ')} has an uncommitted edit: commit or revert it first, so the kit does not commit it as its own`);
   register(name, { kind, path: `repos/${name}` }, rulesInit);
   fs.mkdirSync(dir, { recursive: true });
   if (fs.existsSync(tpl)) fs.cpSync(tpl, dir, { recursive: true, filter: (s) => path.relative(tpl, s) !== 'rules.json' });
   if (init) {
     execFileSync('git', ['init', '-q'], { cwd: dir });
     commitAll(dir, `${name}: a ${kind} repo, started by the team`);
+  }
+  if (g) {
+    g(['add', '--', ...own]);
+    g([...author(g), 'commit', '-qm', `kit: repo ${name} (${kind})`, '--', ...own]);
   }
   return { name, kind, dir };
 }
