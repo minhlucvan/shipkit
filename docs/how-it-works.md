@@ -2,6 +2,9 @@
 
 What the team does between your check-ins, and why you can trust the result.
 
+
+![How shipkit works](images/how-it-works.svg)
+
 ## The pieces
 
 A project is a **team folder**, the process, plus **repos**, the product:

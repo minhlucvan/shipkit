@@ -4,6 +4,10 @@
 interviews you, researches your users and rivals, proposes how to build it, and then runs on its own. It brings you
 finished work and only the few decisions that are yours.
 
+<p align="center"><img src="docs/images/how-it-works.svg" alt="How shipkit works: an interview, research and one proposal you sign off; then a maker and a checker loop until the work reaches your bar; you only answer a few big questions" width="900"></p>
+
+## Try it
+
 ```bash
 git clone https://github.com/minhlucvan/shipkit && cd shipkit
 node shipkit.mjs ../pipes --name pipes --pack node
@@ -16,119 +20,70 @@ Open `../pipes` in [Claude Code](https://claude.com/claude-code), then:
 /loop /lead              # in a second session: the team starts, and keeps going
 ```
 
----
+## How it works
 
-## The approach
+Think of hiring a small software studio. You meet them once to explain your idea. They study your market, come back
+with a proposal, and after you say yes, they build it without needing you every day. Before they show you anything,
+their own tester tries it and sends it back until it is genuinely good. shipkit is that studio, made of AI agents.
 
-AI coding loops are good at volume: thousands of lines, green tests, and software nobody wants to use. A test written
-by the agent that wrote the code passes by construction. What is missing is what a good studio does *around* the
-code. shipkit is built on four ideas, each enforced by the kit rather than hoped for:
+### The roles
 
-1. **You are the client, not the manager.** You give the idea, pick between finished options, and say whether the
-   result is good. You are never asked about frameworks, files, tests or task order.
-2. **The team knows the product better than you do.** You hold the vision. The team holds everything else: a note
-   for every kind of user, every rival and every rule of the domain, each with its evidence. Research is not done
-   until those notes exist.
-3. **Work is judged by someone who did not do it.** A checker plays every build in a real browser as your hardest
-   user. It cannot see the code. Nothing reaches you until every dimension scores at your bar (say 9 out of 10).
-4. **Every rule is a check.** Gates in `./kit` refuse to move work forward. Every number (spend, scores, how long you
-   waited) comes from a ledger. Budgets wind the team down before it overspends.
+| Role | Like… | What they do | What they never do |
+|---|---|---|---|
+| **You** | the client | share the idea and the vision; pick a direction; try the result and say if it is good | manage the work, or answer technical questions |
+| **Your assistant** (`/ask`) | your account manager | interviews you, answers any question about the project, helps you research and brainstorm, passes your words to the team | does the team's work |
+| **Team lead** (`/lead`) | the studio's project lead | runs the start, chooses the specialists, keeps the maker and checker going, tells you when something needs you | builds or tests |
+| **Maker** | the developers and designers | researches, designs and builds, with specialists for each job (an art director, an architect…) | grades its own work |
+| **Checker** | an independent tester | uses every new version like your toughest user and scores it out of 10 | sees the code, or changes anything |
 
-## The protocol
+### The way of working
 
-### 1. Kickoff, once per project
+1. **Getting started, once.** Your assistant interviews you (about 15 minutes; "I don't know" is a fine answer).
+   The team researches your users, competitors and what already exists, then brings **one proposal**: two or three
+   directions with pictures or a prototype, the plan, the team, and the first milestone with what it will cost.
+   You answer in a sentence ("go with A"). Nothing is built before that.
+2. **The team works on its own.** The maker builds a piece of work; the checker uses it and lists what is wrong,
+   worst first; the maker fixes it; again, until every score reaches your bar (say 9 out of 10). The lead keeps
+   both going day and night, within your daily budget.
+3. **You try the result.** It arrives as "Ready to try". Say "good", or "no" and what is wrong in your own words;
+   your words become a test the product must pass from then on.
+4. **You are asked only the big questions:** which direction, whether a big idea is worth exploring, whether a
+   result is good, spending over your limit, and anything that can't be undone. Each comes as one page with the
+   options side by side and the team's pick. You get a notification, and one web page (the portal) shows
+   everything: what waits for you, what the team is doing, what it has spent.
 
-Like a studio engagement: understand the client, research, propose once, then deliver.
+### Why you can trust it
 
-```mermaid
-flowchart LR
-  I["Interview<br/>you, ~15 min"] --> R["Research<br/>users · rivals · domain"]
-  R --> D["Directions<br/>2–3, with images<br/>or a prototype"]
-  R --> A["Architecture<br/>stack · repos · risks"]
-  R --> T["The team<br/>specialists · workflow"]
-  D & A & T --> P["One proposal<br/>+ milestone 1 and its cost"]
-  P --> S{"You sign off"}
-  S -->|go with A| Run["The team runs<br/>on its own"]
-  S -->|change: …| P
-```
+- **The team knows the product better than you need to.** It keeps notes on every kind of user, every competitor
+  and every rule of your domain, each with its evidence. Ask your assistant anything; it answers from them.
+- **Work is judged by someone who did not do it.** The checker cannot see the code, so it judges only what your
+  users would see.
+- **Rules are enforced, not hoped for.** The kit refuses to move work forward until each check passes, keeps every
+  number (spend, scores, waiting time) in a ledger, and winds down before your budget runs out.
+- **It learns.** A mistake made twice becomes an automatic check. Every week it compares results with its
+  predictions; every month it removes a rule that no longer earns its place.
 
-| Phase | What it leaves | Who |
-|---|---|---|
-| Interview | `product/brief.md`, in your words. "I don't know" becomes a question for the research | you and `/ask` |
-| Research | `team/research/kickoff.md`, plus user, rival, domain and source notes in the knowledge base | make, with an analyst |
-| Directions | 2–3 directions that differ in kind, each with images or a clickable prototype, and the team's pick | make, with a designer |
-| Architecture | the stack (each choice against an alternative), repos, structure, data, risks | make, with an architect |
-| The team | `team/operating-model.md`: the specialists *this* product needs, the sessions, the workflow | the lead |
-| Proposal | one review pack: directions, the pick, how it is built, the team, **milestone 1: what you get, when, and its cost** | the lead |
+## Under the hood
 
-Nothing is built before you sign off. `./kit kickoff` shows where the project is.
-
-### 2. Delivery: every ticket, every time
-
-After the sign-off, milestone 1 becomes tickets. Each one passes gates that `./kit bet advance` enforces:
+For the technically curious. Each piece of work is a ticket that `./kit bet advance` moves only when its gate passes:
 
 | Stage | Gate to move on |
 |---|---|
 | idea → researched | scored (reach × impact × confidence ÷ cost) with evidence; for a large idea, you said it is worth exploring |
 | → designed | a journey with acceptance examples, every UI state, a metric, a kill line and a check date; for new screens, you picked a direction |
-| → building | under the work-in-progress limit; spend over your limit approved by you |
+| → building | the kickoff is signed off; under the work-in-progress limit; spend over your limit approved by you |
 | → reviewed | `./kit check` green, no test skipped or weakened, a reviewer who did not write it passed the diff |
 | → judged | the checker played it at your bar, on every dimension, on this exact build |
 | → delivered | you tried it and said "good", or "no: …" and it goes back with your words |
 | → graded | at its check date: did the metric move? A miss asks you keep, change or drop |
 
-- **Evidence caps confidence.** An opinion (yours too) scores at most 0.3; a measured problem 0.85; a proven one 1.0.
-- **A "no" is a test.** Your words become an acceptance example, replayed on every build from then on.
-- **Stuck means change.** A ticket sent back three times, or three play rounds without the weakest score rising,
-  forces a new approach, a split or a drop. The team never tries the same thing a fourth time.
-- **The team proposes too.** Once a week, at most three ideas it found itself, each with evidence.
-
-### 3. What you decide, and nothing else
-
-| You decide | The team decides |
-|---|---|
-| the kickoff proposal: which direction, milestone 1, its cost | the stack, architecture and file layout |
-| whether a large idea is worth exploring | the research behind every choice |
-| which direction, from 2–3 options side by side | how to split, sequence and test the work |
-| whether a delivered feature is good | which specialists to bring in |
-| which of the team's own ideas to explore | fixing what the checker found |
-| spend over your limit, and anything that can't be undone | everything else, with the reason written down |
-
-Every question arrives as a one-page **review pack**: the ask, the evidence with links, options side by side, the
-team's pick and the cost. You answer in a sentence: *"B, with A's colours"*, *"no: the buttons are too small on my
-phone"*. You get a notification, and **the portal** (`./kit portal`) shows everything on one page.
-
-## The loops
-
-```mermaid
-flowchart LR
-  you([You]) <-->|ideas, answers, feedback| ask["/ask<br/>your assistant"]
-  ask <--> lead["/lead<br/>runs the team"]
-  lead -->|steers, restarts| make["make · /loop /cycle<br/>research · design · build"]
-  lead -->|steers, restarts| play["play · /loop /play<br/>plays every build,<br/>can't see the code"]
-  make -- new build --> play
-  play -- findings, worst first --> make
-  lead -- review packs, deliveries --> you
-```
-
-| Loop | Each tick | Never |
-|---|---|---|
-| **`/ask`** (yours) | answers from the project's ledgers and knowledge base, interviews you, researches and brainstorms with you, carries your words to the team | does the team's work |
-| **lead** | runs the kickoff, designs the team, starts make and play, steers each in one line, restarts one that goes quiet, keeps the portal current | builds or scores |
-| **make** | takes the top row of `./kit agenda` (research, design, build, fix), bringing in specialists for their stage | scores its own work |
-| **play** | plays each new build as the hardest user, scores it against your bar, hands make the findings worst first | sees the code or edits anything |
-
-The loops share no memory, only files: `./kit agenda` picks each loop's next job and says why, the ledgers in
-`team/ledger/` record every tick, cost and verdict, and `./kit wait` wakes a loop the moment another one logs.
-In the desktop app each loop is its own session; in a terminal they run as subagents, and `./kit run --cycles N`
-runs make headless.
-
-**The team learns.** Each verdict becomes a lesson; a mistake made twice becomes a check, a test or a tool. Weekly,
-it grades shipped work against its metric and calibrates its estimates. Monthly, it rechecks stale knowledge and
-deletes one rule that no longer earns its place. The kit caps itself (nine skills, 200 lines a skill, 150 lines of
-constitution), so it cannot grow without bound.
-
-## Inside a project
+- **Evidence caps confidence:** an opinion (yours too) scores at most 0.3, a measured problem 0.85, a proven one 1.0.
+- **Stuck means change:** a ticket sent back three times, or three play rounds without the weakest score rising,
+  forces a new approach, a split or a drop.
+- **The loops share only files.** `./kit agenda` picks each loop's next job and says why; ledgers in `team/ledger/`
+  record every tick, cost and verdict; `./kit wait` wakes a loop when another logs. In the desktop app each loop is
+  its own session; in a terminal they run as subagents; `./kit run --cycles N` runs make headless.
+- **Slim by rule:** nine skills, 200 lines a skill, 150 lines of constitution, checked by the kit.
 
 ```
 pipes/

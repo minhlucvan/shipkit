@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+    <style>
+      .t{font-size:15px;font-weight:700;fill:#0f172a}
+      .b{font-size:12.5px;fill:#334155}
+      .s{font-size:12px;fill:#64748b}
+      .h{font-size:13px;font-weight:700;fill:#475569;letter-spacing:.06em}
+      .l{stroke:#475569;stroke-width:1.6;fill:none}
+    </style>
+  </defs>
+  <rect width="1000" height="720" rx="18" fill="#ffffff"/>
+  <text x="40" y="44" style="font-size:24px;font-weight:800;fill:#0f172a">How shipkit works</text>
+  <text x="40" y="68" class="s" style="font-size:14px">You bring the idea. A team of AI agents does the rest, and asks you only the big questions.</text>
+
+  <!-- 1. start -->
+  <text x="40" y="108" class="h">1 · GETTING STARTED (ONCE)</text>
+  <g>
+    <rect x="40" y="122" width="200" height="92" rx="12" fill="#fef3c7" stroke="#f59e0b"/>
+    <text x="56" y="150" class="t">Interview</text>
+    <text x="56" y="173" class="b">You tell your assistant</text>
+    <text x="56" y="191" class="b">the idea · about 15 minutes</text>
+    <rect x="280" y="122" width="200" height="92" rx="12" fill="#dbeafe" stroke="#3b82f6"/>
+    <text x="296" y="150" class="t">Research</text>
+    <text x="296" y="173" class="b">Your users, competitors,</text>
+    <text x="296" y="191" class="b">what already exists</text>
+    <rect x="520" y="122" width="200" height="92" rx="12" fill="#e0e7ff" stroke="#6366f1"/>
+    <text x="536" y="150" class="t">Proposal</text>
+    <text x="536" y="173" class="b">2–3 directions, the plan,</text>
+    <text x="536" y="191" class="b">the team, milestone 1 + cost</text>
+    <rect x="760" y="122" width="200" height="92" rx="12" fill="#fef3c7" stroke="#f59e0b"/>
+    <text x="776" y="150" class="t">You sign off</text>
+    <text x="776" y="173" class="b">“Go with A”</text>
+    <text x="776" y="191" class="b">one decision, then it runs</text>
+    <path class="l" d="M240,168 H276" marker-end="url(#a)"/>
+    <path class="l" d="M480,168 H516" marker-end="url(#a)"/>
+    <path class="l" d="M720,168 H756" marker-end="url(#a)"/>
+  </g>
+
+  <!-- 2. the loop -->
+  <text x="40" y="262" class="h">2 · THE TEAM WORKS ON ITS OWN, UNTIL IT IS GOOD</text>
+  <rect x="320" y="280" width="260" height="66" rx="12" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="336" y="307" class="t">Team lead</text>
+  <text x="336" y="329" class="b">plans, picks the specialists, steers</text>
+
+  <rect x="80" y="400" width="270" height="104" rx="12" fill="#dbeafe" stroke="#3b82f6"/>
+  <text x="96" y="428" class="t">Maker</text>
+  <text x="96" y="451" class="b">researches, designs, builds,</text>
+  <text x="96" y="469" class="b">fixes what the checker found,</text>
+  <text x="96" y="487" class="b">with specialists for each job</text>
+
+  <rect x="520" y="400" width="250" height="104" rx="12" fill="#ffe4e6" stroke="#f43f5e"/>
+  <text x="536" y="428" class="t">Checker</text>
+  <text x="536" y="451" class="b">uses it like your toughest user,</text>
+  <text x="536" y="469" class="b">scores it out of 10,</text>
+  <text x="536" y="487" class="b">never sees how it was built</text>
+
+  <path class="l" d="M405,346 L260,398" stroke-dasharray="5 4" marker-end="url(#a)"/>
+  <path class="l" d="M495,346 L635,398" stroke-dasharray="5 4" marker-end="url(#a)"/>
+  <text x="450" y="378" class="s" text-anchor="middle">steers both</text>
+
+  <path class="l" d="M350,430 C420,410 450,410 516,430" marker-end="url(#a)"/>
+  <text x="435" y="405" class="s" text-anchor="middle">new version</text>
+  <path class="l" d="M520,478 C450,498 420,498 354,478" marker-end="url(#a)"/>
+  <text x="435" y="520" class="s" text-anchor="middle">what is wrong, worst first</text>
+
+  <path class="l" d="M770,452 H806" marker-end="url(#a)"/>
+  <rect x="810" y="400" width="150" height="104" rx="12" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="826" y="428" class="t">Ready to try</text>
+  <text x="826" y="451" class="b">only when every</text>
+  <text x="826" y="469" class="b">score reaches</text>
+  <text x="826" y="487" class="b">your bar</text>
+  <text x="810" y="526" class="s">You: “good”, or “no: …”</text>
+  <text x="810" y="543" class="s">a “no” becomes a test</text>
+
+  <!-- 3. you -->
+  <text x="40" y="584" class="h">3 · WHAT YOU DO</text>
+  <rect x="40" y="600" width="330" height="96" rx="12" fill="#ccfbf1" stroke="#14b8a6"/>
+  <text x="56" y="627" class="t">Your assistant (/ask)</text>
+  <text x="56" y="650" class="b">answers any question about the product,</text>
+  <text x="56" y="668" class="b">helps you research and brainstorm,</text>
+  <text x="56" y="686" class="b">passes your words to the team</text>
+
+  <text x="400" y="620" class="b" style="font-weight:700">You decide only:</text>
+  <g class="b">
+    <rect x="400" y="632" width="140" height="26" rx="13" fill="#fef3c7"/><text x="470" y="650" text-anchor="middle" class="b">Which direction?</text>
+    <rect x="548" y="632" width="128" height="26" rx="13" fill="#fef3c7"/><text x="612" y="650" text-anchor="middle" class="b">Is it good?</text>
+    <rect x="684" y="632" width="140" height="26" rx="13" fill="#fef3c7"/><text x="754" y="650" text-anchor="middle" class="b">Worth exploring?</text>
+    <rect x="832" y="632" width="128" height="26" rx="13" fill="#fef3c7"/><text x="896" y="650" text-anchor="middle" class="b">Big spending</text>
+  </g>
+  <text x="400" y="680" class="s">Each question comes as one page: the options side by side and the team's pick.</text>
+  <text x="400" y="698" class="s">Never about code, tools, files or the order of the work.</text>
+</svg>
