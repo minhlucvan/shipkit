@@ -65,13 +65,13 @@ const HELP = `kit: the project's autonomous team kit
   kit inbox done ID [--note TEXT] [--drop]
 
   kit outbox add TITLE --kind release|preview|direction|spend|external|discovery|concepts|opportunities --detail T [--bet B] [--pack team/packs/X.md]
-  kit portal [notify]                         the owner's portal (rebuilt on every loop log and outbox change); notify: tell them what is new
                        [--option T --option T --recommend T] [--from cycle|ask|research|design|build|judge|other]
   kit outbox policy                           what the owner is asked, and nothing else
   kit outbox list [--all] [--json] | show ID
   kit outbox approve|deny ID [--note T]       the owner only: in a terminal, or with
   kit outbox answer ID TEXT                     --via-chat --quote "<owner's words naming ID>" --relay SESSION
   kit outbox done ID [--note T] | withdraw ID [--note T]
+  kit portal [notify]                         the owner's portal (rebuilt on every loop log and outbox change); notify: tell them what is new
 
   kit cost [--by stage|bet|role|model|day|who] [--days N] [--json]
   kit models                                  the model each loop, the player and the specialists run on

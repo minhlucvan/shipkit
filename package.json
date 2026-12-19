@@ -1,10 +1,12 @@
 {
   "name": "shipkit",
-  "version": "2.6.0",
-  "description": "An autonomous software team in a folder: the owner gives the idea and judges what is delivered.",
+  "version": "2.6.1",
+  "description": "An autonomous product team in a folder: you bring the idea and the taste, a team of Claude agents builds it, plays it like your hardest user, and brings you finished work.",
+  "license": "MIT",
+  "repository": "github:minhlucvan/shipkit",
   "type": "module",
   "bin": { "shipkit": "shipkit.mjs" },
-  "files": ["shipkit.mjs", "seed", "packs", "CHANGELOG.md", "SHIPKIT.md"],
+  "files": ["shipkit.mjs", "seed", "packs", "docs", "CHANGELOG.md", "LICENSE"],
   "engines": { "node": ">=20" },
   "scripts": {
     "test": "node --test seed/.kit/test/*.test.mjs test/*.test.mjs"

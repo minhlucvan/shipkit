@@ -2,6 +2,13 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.6.1 (2026-12-20)
+
+- Documentation: a new README, and guides in `docs/` (getting started, working with your team, how it works,
+  existing projects, configuration, troubleshooting) replace `SHIPKIT.md`. `CONTRIBUTING.md` and an MIT `LICENSE`.
+- `./kit help` lists `kit portal` on its own line (it had split the `outbox add` usage).
+- The kit's own check is green again: the bet's parts moved to `lib/parts.mjs`, and the owner tests to their own file.
+
 ## 2.6.0 (2026-12-19)
 
 **Cheaper, attributable spend; skills without merges; the owner is told.**
