@@ -132,23 +132,25 @@ export function create(name, { kind = 'code', git: init = true } = {}) {
   if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`repos/${name} exists and is not empty: link it instead`);
   const tpl = path.join(TEMPLATES, kind);
   const rulesInit = readJson(path.join(tpl, 'rules.json'), {});
-  // the registration is the kit's own write: it commits it at once, so a cycle cut off after this never leaves a
-  // protected file dirty (that stops every loop). An edit already there is someone else's: refuse, never sweep it in.
+  // the registration is the kit's own write: it is committed right after it is written, before anything else can
+  // fail, so a cycle cut off here never leaves a protected file dirty (that stops every loop). A tracked file someone
+  // already edited is theirs: refuse, never sweep it into the kit's commit. A rules file already written for this
+  // repo is input (register keeps it) and goes in with the registration.
   const g = init ? teamGit() : null;
   const own = [REG, path.relative(root(), rulesFile(name))];
-  const status = g ? execFileSync('git', ['status', '--porcelain', '-z', '--', ...own], { cwd: root(), encoding: 'utf8' }) : '';
-  const dirty = status.split('\0').filter(Boolean).map((l) => l.slice(3));
-  if (dirty.length) throw new Error(`${dirty.join(' and ')} has an uncommitted edit: commit or revert it first, so the kit does not commit it as its own`);
+  const status = g ? execFileSync('git', ['status', '--porcelain', '-z', '--untracked-files=no', '--', ...own], { cwd: root(), encoding: 'utf8' }) : '';
+  const dirty = status.split('\0').filter((l) => /^.. /.test(l)).map((l) => l.slice(3));
+  if (dirty.length) throw new Error(`${dirty.join(' and ')} has an uncommitted edit: commit it (./kit commit) or revert it first, so the kit does not commit it as its own`);
   register(name, { kind, path: `repos/${name}` }, rulesInit);
+  if (g) {
+    g(['add', '--', ...own]);
+    g([...author(g), 'commit', '-qm', `kit: repo ${name} (${kind})`, '--', ...own]);
+  }
   fs.mkdirSync(dir, { recursive: true });
   if (fs.existsSync(tpl)) fs.cpSync(tpl, dir, { recursive: true, filter: (s) => path.relative(tpl, s) !== 'rules.json' });
   if (init) {
     execFileSync('git', ['init', '-q'], { cwd: dir });
     commitAll(dir, `${name}: a ${kind} repo, started by the team`);
-  }
-  if (g) {
-    g(['add', '--', ...own]);
-    g([...author(g), 'commit', '-qm', `kit: repo ${name} (${kind})`, '--', ...own]);
   }
   return { name, kind, dir };
 }

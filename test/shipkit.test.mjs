@@ -69,9 +69,15 @@ test('repo new commits its own registration, so a cycle cut off after it never s
   const head = git('rev-parse', 'HEAD');
   const r = kit(dir, 'repo', 'new', 'sketches', '--kind', 'prototype');
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /^kit: team\/repos\.json has an uncommitted edit/);
+  assert.match(r.stderr, /^kit: team\/repos\.json has an uncommitted edit: commit it \(\.\/kit commit\)/);
   assert.equal(git('rev-parse', 'HEAD'), head, 'nothing committed');
   assert.ok(!fs.existsSync(path.join(dir, 'repos/sketches')), 'nothing made');
+  git('checkout', '--', 'team/repos.json');
+  // rules written ahead for the new repo are input, not someone's stray edit: they go in with the registration
+  fs.writeFileSync(path.join(dir, 'team/rules/sketches.json'), '{ "commands": [] }\n');
+  assert.equal(kit(dir, 'repo', 'new', 'sketches', '--kind', 'prototype').status, 0);
+  assert.equal(git('status', '--porcelain', '--', 'team/repos.json', 'team/rules/sketches.json'), '');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'team/rules/sketches.json'), 'utf8')).commands.length, 0, 'kept as written');
 });
 
 test('adopt makes a team folder beside a repo and links it without changing it', () => {
