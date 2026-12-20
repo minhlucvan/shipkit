@@ -58,3 +58,21 @@ test('a report with no per-model usage keeps the reported total and says so', as
   assert.equal(r.usd, 1.67);
   assert.match(r.note || '', /no per-model usage in the run report: logged at the reported total, Claude prices/);
 });
+
+test('a non-Claude row re-prices from its own token fields: they are the sums of what it priced', async () => {
+  const { parseClaude } = await import('../lib/run.mjs');
+  // as Claude Code reports it (checked on a real run with a subagent, 2026-12-20): top-level "usage" is only part of
+  // the run, "modelUsage" holds every call (main loop, subagents) and its costUSD sums to total_cost_usd
+  const r = parseClaude(JSON.stringify({
+    type: 'result', subtype: 'success', is_error: false, total_cost_usd: 9,
+    usage: { input_tokens: 2, output_tokens: 15, cache_read_input_tokens: 43186, cache_creation_input_tokens: 0 },
+    modelUsage: {
+      'deepseek-flash[1m]': { inputTokens: 80000, outputTokens: 60000, cacheReadInputTokens: 5000000, cacheCreationInputTokens: 20000, costUSD: 6 },
+      'deepseek-flash': { inputTokens: 6480, outputTokens: 25200, cacheReadInputTokens: 2170432, cacheCreationInputTokens: 0, costUSD: 3 },
+    },
+  }));
+  assert.deepEqual([r.tokensIn, r.tokensOut, r.cacheRead, r.cacheWrite], [86480, 85200, 7170432, 20000]);
+  // deepseek-flash [0.3, 1.2, 0.006, 0.3] (seed/.kit/lib/store.mjs DEFAULT_CONFIG.prices)
+  const repriced = (r.tokensIn * 0.3 + r.tokensOut * 1.2 + r.cacheRead * 0.006 + r.cacheWrite * 0.3) / 1e6;
+  assert.equal(r.usd, +repriced.toFixed(6));
+});
