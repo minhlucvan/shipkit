@@ -216,3 +216,41 @@ test('a closed kickoff stays signed off for the gate: bet advance designed to bu
   assert.equal(bets.get(b.id).stage, 'building');
   assert.equal(kickoff.signedOff(bets.all()), true);
 }));
+
+// I-74: the owner's word is a whole message they typed, long enough to stand alone, never a piece of one
+test('a quote that is a fragment of an owner message is refused, inbox and outbox, and nothing is written', () => {
+  said('we should ship the signup page today, all three steps');
+  const add = kit('inbox', 'add', 'ship the signup page', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'ship the signup page', '--relay', 'ask');
+  assert.notEqual(add.status, 0, add.stdout);
+  assert.match(add.stderr, /is not a whole message the owner typed/);
+  assert.doesNotMatch(kit('inbox', 'list', '--all').stdout, /ship the signup page/);
+  const id = kit('outbox', 'add', 'Signup: ship it?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').stdout.match(/R-\d{8}-\d\d/)[0];
+  const ok = kit('outbox', 'approve', id, '--via-chat', '--quote', 'ship the signup page today', '--relay', 'ask');
+  assert.notEqual(ok.status, 0, ok.stdout);
+  assert.match(ok.stderr, /is not a whole message the owner typed/);
+  assert.equal(JSON.parse(kit('outbox', 'show', id).stdout).status, 'open');
+  kit('outbox', 'withdraw', id, '--note', 'test done');
+});
+
+test('a quote shorter than a sentence (3 words, 12 characters) is refused, even as a whole owner message', () => {
+  for (const words of ['ship it', 'go with A']) {
+    said(words);
+    const r = kit('inbox', 'add', words, '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', words, '--relay', 'ask');
+    assert.notEqual(r.status, 0, r.stdout);
+    assert.match(r.stderr, /too short to stand as the owner's word: at least 3 words and 12 characters/);
+  }
+  assert.doesNotMatch(kit('inbox', 'list', '--all').stdout, /\] (ship it|go with A)$/m);
+});
+
+test('the ask path still records the owner\'s whole message, inbox and outbox (spacing at the ends trimmed)', () => {
+  said('  please make the totals bigger on phones  ');
+  const add = kit('inbox', 'add', 'please make the totals bigger on phones', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'please make the totals bigger on phones', '--relay', 'ask');
+  assert.equal(add.status, 0, add.stderr);
+  const row = JSON.parse(kit('inbox', 'list', '--all', '--json').stdout).find((r) => r.id === add.stdout.match(/I-\d{8}-\d\d/)[0]);
+  assert.equal(row.by, 'owner (chat, relayed by ask)');
+  const id = kit('outbox', 'add', 'Totals: bigger?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').stdout.match(/R-\d{8}-\d\d/)[0];
+  said('yes, the bigger totals look right');
+  const ok = kit('outbox', 'approve', id, '--via-chat', '--quote', 'yes, the bigger totals look right', '--relay', 'ask');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(kit('outbox', 'show', id).stdout).decidedBy, 'owner (chat, relayed by ask)');
+});

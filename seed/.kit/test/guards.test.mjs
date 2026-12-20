@@ -437,6 +437,29 @@ test('under /lead the play session is a player: it cannot read the code, the des
   assert.throws(() => ledger.logCycle({ note: 'x', loop: 'other' }), /--loop must be/);
 });
 
+// I-74: a make, play or lead session (and its subagents, which share its id), a swarm worker and a kit run cycle never
+// relay the owner's words; the owner's own session (/ask, no loop role) does
+test('only the owner\'s own session relays the owner\'s words: make, play, lead, workers and cycles are refused --via-chat and --quote', () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (session, command, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  const relay = [
+    './kit inbox add "make the totals bigger on phones" --kind feedback --source ask --via-chat --quote "make the totals bigger on phones" --relay ask',
+    './kit outbox approve R-20261220-01 --via-chat --quote "yes, go with the team pick" --relay ask',
+    './kit outbox answer R-20261220-01 "A" --quote "go with A for the colours"',
+  ];
+  for (const role of ['make', 'play', 'lead']) {
+    assert.equal(call(`S-${role}`, `./kit role ${role}`).status, 0);
+    for (const cmd of relay) {
+      const r = call(`S-${role}`, cmd);
+      assert.equal(r.status, 2, `${role}: ${cmd}`);
+      assert.match(r.stderr, /only the owner's own session \(\/ask\) can relay the owner's words/);
+    }
+  }
+  for (const env of [{ KIT_WORKER: 'w1' }, { KIT_RUN: '1' }]) assert.equal(call('S-ask', relay[0], env).status, 2, JSON.stringify(env));
+  assert.equal(call('S-ask', relay[0]).status, 0, 'the owner\'s own session relays');
+  assert.equal(call('S-make', './kit inbox add "the quote button is hidden" --kind bug').status, 0, 'a make session still files');
+});
+
 test('the lead designs the operating model and the specialists', async () => {
   const operating = await lib('operating');
   const grow = await lib('grow');

@@ -717,6 +717,46 @@ test('closing an owner-proven inbox item filed inside the window counts as moved
   }
 });
 
+// I-74: a cycle cannot write the owner's proof, even with the owner's whole message in the chat to quote
+const RELAY_REFUSED = /only the owner's own session \(\/ask\) can relay the owner's words/;
+async function relayingCycle(args) {
+  const { chats, said } = await import('./said.mjs');
+  const { spawnSync } = await import('node:child_process');
+  const p = await newProject();
+  chats(p.dir);
+  try {
+    said('raise the cap to 20 lines, please');
+    const argv = typeof args === 'function' ? args(p.kit) : args;
+    const out = path.join(p.dir, 'relay.out');
+    fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `const r = require('child_process').spawnSync(process.execPath, ${JSON.stringify([CLI, ...argv])}, { encoding: 'utf8' });\nrequire('fs').writeFileSync(${JSON.stringify(out)}, r.status + '\\n' + r.stdout + r.stderr);\n`);
+    const run = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: p.dir } });
+    assert.ok(fs.existsSync(out), run.stdout + run.stderr);
+    return { ...p, said: fs.readFileSync(out, 'utf8') };
+  } finally {
+    delete process.env.KIT_TRANSCRIPTS;
+  }
+}
+
+test('a kit run cycle that runs inbox add --via-chat with the owner\'s whole message is refused, and nothing is written', async () => {
+  const quote = 'raise the cap to 20 lines, please';
+  const { kit, said } = await relayingCycle(['inbox', 'add', quote, '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', quote, '--relay', 'ask']);
+  assert.match(said, /^1\n/, said);
+  assert.match(said, RELAY_REFUSED);
+  assert.doesNotMatch(kit('inbox', 'list', '--all'), /raise the cap/);
+});
+
+test('a kit run cycle that runs outbox approve --via-chat is refused, and the request stays open', async () => {
+  const quote = 'raise the cap to 20 lines, please';
+  let id;
+  const { kit, said } = await relayingCycle((k) => {
+    id = k('outbox', 'add', 'Raise the cap?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').match(/R-\d{8}-\d\d/)[0];
+    return ['outbox', 'approve', id, '--via-chat', '--quote', quote, '--relay', 'ask'];
+  });
+  assert.match(said, /^1\n/, said);
+  assert.match(said, RELAY_REFUSED);
+  assert.equal(JSON.parse(kit('outbox', 'show', id, '--json')).status, 'open');
+});
+
 test('closing an item filed before the stuck window still counts as moved', async () => {
   const { kit } = await newProject();
   const id = kit('inbox', 'add', 'the owner\'s old question: why the cap?', '--kind', 'question').match(/I-\d{8}-\d\d/)[0];
