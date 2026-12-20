@@ -93,7 +93,7 @@ main{max-width:1100px;margin:0 auto;padding:24px 18px 64px}h1{font-size:clamp(28
 h2{font-size:22px;margin:36px 0 10px}h3{font-size:17px;margin:18px 0 6px}a{color:var(--acc)}img{max-width:100%;border-radius:8px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-size:13px;font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:10px 0}.ask{border-left:4px solid var(--acc);background:var(--accs)}
-.mute{color:var(--mute);font-size:14px}.pill{display:inline-block;padding:1px 8px;border-radius:99px;border:1px solid var(--line);font-size:13px}.low{color:var(--acc);font-weight:600}
+.mute{color:var(--mute);font-size:14px}.pill{display:inline-block;padding:1px 8px;border-radius:99px;border:1px solid var(--line);font-size:13px}.low{color:var(--acc);font-weight:600}.stop{border-left:4px solid #c0392b;background:#fdecea}
 code{font-size:14px}pre{overflow-x:auto;background:var(--card);padding:12px;border-radius:8px}`;
 
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body><main>${body}</main></body></html>`;
@@ -132,8 +132,9 @@ export function portal() {
   if (model) fs.writeFileSync(path.join(dir, 'operating-model.html'), page('How we work', `<p class="mute"><a href="index.html">← portal</a></p>${markdown(fs.readFileSync(file(operating.PATH), 'utf8'))}`));
   const body = `<p class="mute">${esc(new Date().toLocaleString())} · today ${usd(ledger.spentToday())} of ${usd(c.budget.perDayUsd)} · last 7 days ${usd(week)}</p>
 <h1>${esc(name)}</h1>
-<h2>Waiting for you (${open.length})</h2>
-${open.length ? open.map((r) => `<div class="card ask"><b><a href="${esc(r.id)}.html">${esc(r.title)}</a></b> <span class="pill">${esc(r.kind)}</span><br>${r.recommend ? `The team recommends: <b>${esc(r.recommend)}</b><br>` : ''}<span class="mute">${answerHow(r)}</span></div>`).join('') : '<p class="mute">Nothing: the team is working.</p>'}
+${(() => { const s = doorbell.stopState(); return s ? `<div class="card stop" id="banner"><b>The team has stopped:</b> ${esc(s.why)}. It starts again ${esc(s.when)}, or raise today's cap in team/config.json.</div>` : ''; })()}
+<h2 id="turn">Waiting for you (${open.length})</h2>
+${open.length ? open.map((r) => `<div class="card ask" id="${esc(r.id)}"><b><a href="${esc(r.id)}.html">${esc(r.title)}</a></b> <span class="pill">${esc(r.kind)}</span><br>${r.recommend ? `The team recommends: <b>${esc(r.recommend)}</b><br>` : ''}<span class="mute">${answerHow(r)}</span></div>`).join('') : '<p class="mute">Nothing: the team is working.</p>'}
 ${(() => { const k = kickoff.status(bets.all()); return k.done ? '' : `<h2>Kickoff</h2><p>${k.phases.map((p) => `${p.problem ? '·' : '✓'} ${esc(p.key)}`).join(' &nbsp; ')} &nbsp; ${esc(k.signoff)}</p>`; })()}
 <h2>The team now</h2>
 <div class="scroll"><table><tr><th>Loop</th><th>Last tick</th><th>Said</th></tr>${st.map((s) => `<tr><td>${esc(s.loop)}</td><td>${s.minutes == null ? 'never' : `${s.minutes} min ago`}</td><td>${esc(s.note || '')}</td></tr>`).join('')}</table></div>
@@ -150,14 +151,16 @@ ${graded.map((o) => `<p>${esc(o.bet)} ${o.hit ? 'hit' : '<span class="low">misse
 }
 
 // ---------------------------------------------------------------- telling the owner
-/** Ring the doorbell (doorbell.mjs) for what is new in the outbox; returns the lines said. */
-export const notify = ({ desktop = true } = {}) => doorbell.bell({ items: outbox.openItems(), desktop, dir: DIR });
+/** Ring the doorbell (doorbell.mjs) for what is new in the outbox; returns the lines said. With a token, it rings
+ * only if no later filing re-armed the bell. */
+export const notify = ({ desktop = true, token } = {}) => doorbell.bell({ items: outbox.openItems(), desktop, dir: DIR, token });
 
-/** Keep the owner's view current: rebuild the portal and tell them about anything new. Never fails the caller. */
+/** Keep the owner's view current: rebuild the portal and ring the doorbell once for a burst of filings (at once
+ * when desktop notifications are off). Never fails the caller. */
 export function refresh() {
   try {
     portal();
-    return notify();
+    return doorbell.later() ? [] : notify();
   } catch {
     return [];
   }

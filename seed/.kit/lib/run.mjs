@@ -90,7 +90,7 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   for (let i = 0; i < cycles; i++) {
     const top = build().rows[0];
     if (!top || ['quiet', 'waiting', 'vision', 'budget', 'protected'].includes(top.kind)) {
-      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}` });
+      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}`, ...(top?.kind === 'budget' ? { told: await stopped() } : {}) });
       break;
     }
     const r = await run({ budget });
@@ -106,12 +106,23 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   return out;
 }
 
+/** The loop stopped on the budget: the portal shows the banner and the doorbell rings now, once per stop. */
+async function stopped() {
+  try {
+    const packs = await import('./packs.mjs');
+    packs.portal();
+    return packs.notify();
+  } catch {
+    return [];
+  }
+}
+
 /** One unattended cycle. */
 export async function run({ dryRun = false, budget } = {}) {
   const c = config();
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
-  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}` };
+  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, told: await stopped() };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   return { ran: true, ...(await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } })) };

@@ -1,17 +1,21 @@
 // The doorbell: one desktop notification per new thing that waits for the owner, never twice for the same thing.
 // `ring()` is the rule, pure: given the open outbox, the loop's stop state and what was already rung, the one line
-// to say and the showroom anchor its click lands on, or null. `bell()` reads and writes: what was rung lives in
+// to say and the portal anchor its click lands on, or null. `bell()` reads and writes: what was rung lives in
 // .kit/state/notified.json (kit state, not the team ledger). macOS `display notification` takes only a body, a
 // title, a subtitle and a sound (StandardAdditions.sdef): no click target. So the click lands through a door,
 // one per anchor, <portal>/bell-<anchor>.html, redirecting to index.html#<anchor>; the notification and the printed
-// line name it in full (only the spoken text is ever cut).
-import { execFileSync } from 'node:child_process';
+// line name it in full (only the spoken text is ever cut). Filings back to back ring once: each `arm()` re-arms the
+// bell, and a detached waiter rings after notify.batchSeconds only if no later filing re-armed it.
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ledger from './ledger.mjs';
-import { config, file, localDate, usd } from './store.mjs';
+import { config, file, localDate, root, usd } from './store.mjs';
 
 const RUNG = () => file('.kit', 'state', 'notified.json');
+const ARMED = () => file('.kit', 'state', 'bell-armed.json');
+/** No desktop notification: switched off, or under a test. */
+export const quiet = () => Boolean(config().notify?.desktop === false || process.env.NODE_TEST_CONTEXT || process.env.KIT_NO_NOTIFY);
 
 const end = (s) => (/[.?!]$/.test(s) ? s : `${s}.`);
 const rec = (r) => (r.recommend ? ` The team recommends: ${end(r.recommend)}` : '');
@@ -62,9 +66,41 @@ export function script({ say, title, door }) {
   return `display notification ${q(String(say).slice(0, 220))} with title ${q(title)} subtitle ${q(`open ${door}`)}`;
 }
 
+/** Arm the bell: returns the token a waiter must still hold when it rings. */
+export function arm() {
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  fs.mkdirSync(path.dirname(ARMED()), { recursive: true });
+  fs.writeFileSync(ARMED(), JSON.stringify({ token }));
+  return token;
+}
+
+const armed = () => {
+  try {
+    return JSON.parse(fs.readFileSync(ARMED(), 'utf8')).token;
+  } catch {
+    return null;
+  }
+};
+
+/** The command that waits `ms`, then rings through packs.notify() if `token` is still the one armed. */
+export function waiter(token, ms) {
+  const packs = new URL('./packs.mjs', import.meta.url).href;
+  const code = `await new Promise((r) => setTimeout(r, ${Number(ms)}));\n(await import(${JSON.stringify(packs)})).notify({ token: ${JSON.stringify(token)} });`;
+  return [process.execPath, ['--input-type=module', '-e', code]];
+}
+
+/** Ring once for a burst: arm the bell and start a detached waiter. False when quiet: the caller rings now. */
+export function later() {
+  if (quiet()) return false;
+  const [cmd, args] = waiter(arm(), 1000 * (config().notify?.batchSeconds ?? 60));
+  spawn(cmd, args, { cwd: root(), env: { ...process.env, KIT_ROOT: root() }, detached: true, stdio: 'ignore' }).unref();
+  return true;
+}
+
 /** Ring the doorbell for what is new: remembers it, writes the door, shows the notification (macOS). Returns the
- * lines said, the last one how to open the showroom where the click lands. */
-export function bell({ items = [], desktop = true, dir }) {
+ * lines said, the last one how to open the portal where the click lands. With a token, rings only if still armed. */
+export function bell({ items = [], desktop = true, dir, token }) {
+  if (token && armed() !== token) return [];
   let rung = [];
   try {
     rung = JSON.parse(fs.readFileSync(RUNG(), 'utf8'));
@@ -76,9 +112,8 @@ export function bell({ items = [], desktop = true, dir }) {
   const door = file(dir, `bell-${got.land.slice(1)}.html`);
   fs.mkdirSync(path.dirname(door), { recursive: true });
   const to = `index.html${got.land}`;
-  fs.writeFileSync(door, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><a href="${to}">Open the showroom</a>\n`);
-  const off = config().notify?.desktop === false || process.env.NODE_TEST_CONTEXT || process.env.KIT_NO_NOTIFY;
-  if (desktop && !off && process.platform === 'darwin') {
+  fs.writeFileSync(door, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><a href="${to}">Open the portal</a>\n`);
+  if (desktop && !quiet() && process.platform === 'darwin') {
     try {
       execFileSync('osascript', ['-e', script({ say: got.say, title: path.basename(file()), door })], { stdio: 'ignore', timeout: 5000 });
     } catch {}

@@ -63,7 +63,8 @@ rebuilt on every loop tick, so reload the page to see the latest.
 ## Notifications
 
 When something new waits for you (a delivery to try, screens to look at, a call to make) or the team stops on
-its budget, macOS shows one notification, once per thing: several at once become "3 things wait for you". A macOS
+its budget, macOS shows one notification, once per thing. Filings within a minute of each other ring once, as
+"3 things wait for you" (`"notify": { "batchSeconds": 60 }`); a budget stop rings at once. A macOS
 notification cannot carry a link, so it names a page in `.kit/state/portal/` (`bell-<what>.html`, one per
 notification): open it and the portal opens at that thing. The lead also pushes it to your phone if Claude's notifications are on. Turn the desktop one off with `"notify": { "desktop": false }` in
 `team/config.json`.
