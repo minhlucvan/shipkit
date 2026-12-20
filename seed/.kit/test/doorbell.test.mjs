@@ -14,6 +14,17 @@ const put = (p, s) => {
   fs.writeFileSync(path.join(tmp, p), s);
 };
 const item = (id, kind, title, extra = {}) => ({ id, kind, title, status: 'open', ...extra });
+const log = (p, rec) => {
+  fs.mkdirSync(path.dirname(path.join(tmp, p)), { recursive: true });
+  fs.appendFileSync(path.join(tmp, p), `${JSON.stringify(rec)}\n`);
+};
+/** A judged bet, with the judge's confirmed product pass or without one. */
+const judged = (bet, { pass }) => {
+  log('team/bets/bets.jsonl', { id: bet, title: bet, stage: 'judged' });
+  if (!pass) return;
+  log('team/ledger/verdicts.jsonl', { type: 'verdict', bet, kind: 'product', verdict: 'pass', notes: 'played it', token: `t-${bet}` });
+  log('team/ledger/verdicts.jsonl', { type: 'confirm', token: `t-${bet}`, bet, kind: 'product' });
+};
 
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-bell-'));
@@ -23,8 +34,9 @@ before(() => {
 
 test('one new release item: "Ready to try: <title>. The judge played it first." and its click opens that tile', async () => {
   const bell = await import('../lib/doorbell.mjs');
-  const r = item('R-19991231-01', 'release', 'Split a bill', { bet: 'B-20261220-01' });
-  const got = bell.ring({ items: [r], rung: [] });
+  judged('B-19991231-01', { pass: true });
+  const r = item('R-19991231-01', 'release', 'Split a bill', { bet: 'B-19991231-01' });
+  const got = bell.ring({ items: [{ ...r, played: true }], rung: [] });
   assert.equal(got.say, 'Ready to try: Split a bill. The judge played it first.');
   assert.equal(got.land, '#R-19991231-01');
   assert.deepEqual(got.keys, ['R-19991231-01']);
@@ -34,6 +46,23 @@ test('one new release item: "Ready to try: <title>. The judge played it first." 
   assert.equal(lines[1], `open ${door}  (lands on #R-19991231-01)`);
   assert.match(fs.readFileSync(door, 'utf8'), /url=index\.html#R-19991231-01"/);
   assert.deepEqual(bell.bell({ items: [r], dir: '.kit/state/portal' }), [], 'never twice for the same thing');
+});
+
+test('the release gate is a leaf that outbox and judge share: no new import cycle; cli.mjs stays at its debt baseline', async () => {
+  const src = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.deepEqual([...src('lib/release-gate.mjs').matchAll(/from '\.\/([^']+)'/g)].map((m) => m[1]), ['store.mjs']);
+  assert.doesNotMatch(src('lib/outbox.mjs'), /from '\.\/judge\.mjs'/);
+  assert.match(src('lib/outbox.mjs'), /from '\.\/release-gate\.mjs'/);
+  assert.match(src('lib/judge.mjs'), /from '\.\/release-gate\.mjs'/);
+  assert.ok(src('cli.mjs').split('\n').length - 1 <= 525, 'cli.mjs over its 525-line baseline (team/ledger/debt.json)');
+});
+
+test('"The judge played it first" only when a product pass is recorded; otherwise "Reviewed and checked"', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  judged('B-19991231-02', { pass: false });
+  const lines = bell.bell({ items: [item('R-19991231-02', 'release', 'Fix a typo', { bet: 'B-19991231-02' })], dir: '.kit/state/portal' });
+  assert.equal(lines[0], 'Ready to try: Fix a typo. Reviewed and checked.');
+  assert.equal(bell.ring({ items: [item('R-X', 'release', 'Fix a typo', { played: false })] }).say, 'Ready to try: Fix a typo. Reviewed and checked.');
 });
 
 test('each ring has its own door: ringing A then B, A still lands on A', async () => {
@@ -72,7 +101,7 @@ test('every outbox kind has its line from the design table; only true decisions 
   const { KINDS } = await import('../lib/outbox.mjs');
   const one = (kind, title, recommend = '') => ring({ items: [item('R-4', kind, title, { recommend })], rung: [] }).say;
   const lines = {
-    release: [['Split a bill'], 'Ready to try: Split a bill. The judge played it first.'],
+    release: [['Split a bill'], 'Ready to try: Split a bill. Reviewed and checked.'],
     preview: [['The showroom'], 'Screens to look at before they are built: The showroom. Yes, or what to change.'],
     direction: [['Connect a phone channel to the doorbell?', 'not yet'], 'Your call: Connect a phone channel to the doorbell? The team recommends: not yet.'],
     spend: [['A $40 build', 'go'], 'Your call: A $40 build. The team recommends: go.'],
@@ -145,7 +174,7 @@ test('an old notified.json, a plain list of ids, still reads', async () => {
   const bell = await import('../lib/doorbell.mjs');
   put('.kit/state/notified.json', JSON.stringify(['R-OLD']));
   assert.deepEqual(bell.bell({ items: [item('R-OLD', 'release', 'Told before the doorbell')], dir: '.kit/state/portal' }), []);
-  assert.equal(bell.bell({ items: [item('R-OLD', 'release', 'Told before'), item('R-NEW', 'release', 'Split a bill')], dir: '.kit/state/portal' })[0], 'Ready to try: Split a bill. The judge played it first.');
+  assert.equal(bell.bell({ items: [item('R-OLD', 'release', 'Told before'), item('R-NEW', 'release', 'Split a bill', { bet: 'B-19991231-01' })], dir: '.kit/state/portal' })[0], 'Ready to try: Split a bill. The judge played it first.');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8')).rung, ['R-OLD', 'R-NEW']);
 });
 
@@ -198,7 +227,7 @@ test('on Linux no desktop notification shows: the lines still come back for the 
   Object.defineProperty(process, 'platform', { value: 'linux' });
   try {
     assert.equal(bell.desktopShow('display notification "x"'), false, 'no osascript off macOS');
-    const lines = loud(() => bell.bell({ items: [item('R-LX', 'release', 'Split a bill')], dir: '.kit/state/portal' }));
+    const lines = loud(() => bell.bell({ items: [item('R-LX', 'release', 'Split a bill', { bet: 'B-19991231-01' })], dir: '.kit/state/portal' }));
     assert.equal(lines[0], 'Ready to try: Split a bill. The judge played it first.');
     assert.match(lines[1], /bell-R-LX\.html  \(lands on #R-LX\)$/);
   } finally {

@@ -90,14 +90,18 @@ test('a bet moves only when its gate passes, and the owner sees only the deliver
 
   // Delivery: the owner rejects, their words send it back, the next delivery is accepted.
   assert.throws(() => bets.advance(b.id), /deliver it/);
-  // A release reaches the owner only through deliver's gate: never for a missing bet, or one without the judge's pass.
+  // A release reaches the owner only through deliver's gate, unchanged: never for a missing bet or one not judged.
+  const gate = await lib('release-gate');
   assert.throws(() => outbox.add('Delivered: Ghost', { kind: 'release', bet: 'B-20990101-99', detail: 'try it' }), /no bet B-20990101-99[\s\S]*\.\/kit deliver/);
+  assert.throws(() => judge.deliver('B-20990101-99'), /no bet B-20990101-99/, 'kit deliver asks the same question');
   const raw = bets.create('Unjudged', { problem: 'p' });
   assert.throws(() => outbox.add('Delivered: Unjudged', { kind: 'release', bet: raw.id, detail: 'try it' }), /is idea: only a judged bet is delivered/);
+  assert.throws(() => judge.deliver(raw.id), /is idea: only a judged bet is delivered/);
   fs.appendFileSync(path.join(tmp, 'team/bets/bets.jsonl'), `${JSON.stringify({ id: raw.id, stage: 'judged' })}\n`);
-  assert.throws(() => outbox.add('Delivered: Unjudged', { kind: 'release', bet: raw.id, detail: 'try it' }), /no product pass from the judge/);
-  assert.throws(() => judge.deliver(raw.id), /no product pass from the judge/, 'kit deliver asks the same question');
+  assert.deepEqual(gate.undeliverable(raw.id), [], 'deliver is not tightened: a judged bet goes, product run or not (a small no-UI bet has none)');
+  assert.equal(gate.productPass(raw.id), false);
   fs.appendFileSync(path.join(tmp, 'team/bets/bets.jsonl'), `${JSON.stringify({ id: raw.id, stage: 'dropped' })}\n`);
+  assert.equal(gate.productPass(b.id), true, 'the judge passed the bet being delivered');
   const d1 = judge.deliver(b.id);
   assert.equal(outbox.openItems().length, 1);
   said(`${d1.id} no: the button is hidden on mobile`);
