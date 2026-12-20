@@ -523,6 +523,22 @@ test('a driver that cannot start (not on PATH): "stopped: ... not-installed is n
   assert.match(brief.render(brief.build()), /Loop is stopped: not-installed failed: not-installed is not on PATH\. Install it/);
 });
 
+// Review 39eeccbf3e415fdc: cron and launchd usually name the driver by its absolute path; one that does not exist
+// "was not found", named without its folders, with the same install advice.
+test('a driver at an absolute path that does not exist: "stopped: ... not-installed was not found", the install advice, no cost row, exit non-zero', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const ledger = await import('../lib/ledger.mjs');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: path.join(tmp, '.fake/bin/not-installed') } }));
+  const rows = ledger.costRows().length;
+  const r = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const out = r.stdout + r.stderr;
+  assert.match(out, /^stopped: could not start the cycle: not-installed was not found$/m, out);
+  assert.match(out, /^told the owner \(desktop\): Headless runs stopped: not-installed failed: not-installed was not found\. Install it, or put it on the PATH kit run sees \(cron and launchd see a short one\), then start headless runs again\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+  assert.doesNotMatch(out, /\.fake|FAILED|undefined/, 'no folders, no FAILED, no undefined');
+  assert.notEqual(r.status, 0);
+  assert.equal(ledger.costRows().length, rows, 'no cost row for a run that never started');
+});
+
 // I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
 test('a stop after a recovery rings again: fail, a run that works, fail', async () => {
   const run = await import('../lib/run.mjs');
