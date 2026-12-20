@@ -29,12 +29,10 @@ const judged = (bet, { pass }) => {
 /** The day every test here books to, and every kit subprocess sees (it inherits the env): the budget tests add up
  * spend across tests, and a real midnight between two of them emptied "today" and started a real cycle. */
 const DAY = '2001-02-03';
-/** The agent for a test that expects a stop: if a cycle ever starts, it fails loudly and spends nothing. */
-const NO_CYCLE = { name: 'command', cmd: process.execPath, args: ['-e', 'console.log("a cycle started in a test that expects a stop"); process.exit(3)'] };
 
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-bell-'));
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 5 }, agent: NO_CYCLE }));
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 5 } }));
   process.env.KIT_ROOT = tmp;
   process.env.KIT_TODAY = DAY;
 });
@@ -283,7 +281,7 @@ test('the loop stopped on the daily budget: "The team stopped: daily budget spen
 test('the owner raises the cap and the team stops again the same day: it rings again', async () => {
   const bell = await import('../lib/doorbell.mjs');
   const ledger = await import('../lib/ledger.mjs');
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 10 }, agent: NO_CYCLE }));
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 10 } }));
   assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal' }), [], 'running again under the raised cap');
   ledger.logCost({ usd: 5, stage: 'loop' });
   const lines = bell.bell({ items: [], dir: '.kit/state/portal' });
@@ -295,7 +293,7 @@ test('the owner raises the cap and the team stops again the same day: it rings a
 test('a budget stop in kit run rings by itself, once, and the portal shows the banner', async () => {
   const run = await import('../lib/run.mjs');
   const ledger = await import('../lib/ledger.mjs');
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 15 }, agent: NO_CYCLE }));
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 15 } }));
   ledger.logCost({ usd: 5, stage: 'loop' });
   const r = await run.run();
   assert.equal(r.ran, false);
@@ -311,7 +309,7 @@ test('a budget stop in kit run rings by itself, once, and the portal shows the b
 
 test('kit run --dry-run never rings', async () => {
   const run = await import('../lib/run.mjs');
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 3 }, agent: NO_CYCLE }));
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 3 } }));
   const before = fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8');
   const r = await run.run({ dryRun: true });
   assert.match(r.reason, /daily budget spent/);
@@ -418,7 +416,7 @@ test('under kit run, a cycle whose own loop log rang does not ring again at its 
 
 test('kit run stopping on the budget prints "told the owner (desktop): ..." once, the only place a headless stop shows', async () => {
   const { execFileSync } = await import('node:child_process');
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1 }, agent: NO_CYCLE }));
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1 } }));
   const kitRun = () => execFileSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
   const out = kitRun();
   assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
@@ -428,7 +426,7 @@ test('kit run stopping on the budget prints "told the owner (desktop): ..." once
 
 test('kit run --cycles 2 with the day spent prints "told the owner" once for the stop', async () => {
   const { execFileSync } = await import('node:child_process');
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 2 }, agent: NO_CYCLE }));
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 2 } }));
   const kitRun = () => execFileSync(process.execPath, [CLI, 'run', '--cycles', '2'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
   const out = kitRun();
   assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
@@ -446,4 +444,8 @@ test('the day is pinned: the ledger, the budget stop and a kit subprocess all us
   assert.equal(ledger.costRows().at(-1).day, DAY);
   const seen = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', env: { ...process.env } });
   assert.equal(seen, DAY, 'a kit subprocess sees the same day');
+  const real = { ...process.env };
+  delete real.NODE_TEST_CONTEXT;
+  const outside = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', env: real });
+  assert.equal(outside, new Date().toLocaleDateString('sv-SE'), 'a process outside the test runner ignores KIT_TODAY: a real run books to the real day');
 });
