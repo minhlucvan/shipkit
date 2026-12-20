@@ -455,25 +455,30 @@ test('two cycles in a row that could not move the same work: it rings "The team 
   const brief = await import('../lib/brief.mjs');
   const packs = await import('../lib/packs.mjs');
   const ledger = await import('../lib/ledger.mjs');
+  const inbox = await import('../lib/inbox.mjs');
+  const agenda = await import('../lib/agenda.mjs');
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 } }));
-  const top = { p: 1, kind: 'kickoff', what: 'B-20261220-01 cannot advance: the kickoff reads as rework', cmd: './kit bet advance B-20261220-01' };
+  // a real row on make's agenda: the brief ends an episode whose row has left it (I-20261220-66)
+  const bug = inbox.add('B-20261220-01 cannot advance: the kickoff reads as rework', { kind: 'bug' });
+  const top = agenda.build({ loop: 'make' }).rows.find((r) => r.what.startsWith(bug.id));
   ledger.logCycle({ note: 'Re-ran ./kit kickoff: sign-off still reads rework. Nothing changed.', done: [], top });
   assert.deepEqual(packs.refresh(), [], 'one cycle that could not move is not stuck yet');
   ledger.logCycle({ note: 'Re-checked: the kit still reads the kickoff as rework. No work-around tried.', done: ['quiet'], top });
   const told = packs.refresh();
-  const said = 'The team is stuck: 2 cycles in a row could not move "B-20261220-01 cannot advance: the kickoff reads as rework" (last cycle: Re-checked: the kit still reads the kickoff as rework.). Tell the team what to do in /ask.';
+  const said = `The team is stuck: 2 cycles in a row could not move "${bug.id} [bug] B-20261220-01 cannot advance: the kickoff reads as rework" (last cycle: Re-checked: the kit still reads the kickoff as rework.). Tell the team what to do in /ask.`;
   assert.equal(told[0], said);
   assert.match(told[1], /\(lands on #banner\)$/);
   const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
   assert.match(html, /<div class="card stop" id="banner"><b>The team is stuck:<\/b> 2 cycles in a row could not move/);
   assert.doesNotMatch(html, /the team is working/);
   const text = brief.render(brief.build());
-  assert.match(text, /Loop is stuck: 2 cycles in a row could not move "B-20261220-01 cannot advance: the kickoff reads as rework"/);
+  assert.match(text, /Loop make is stuck: 2 cycles in a row could not move "I-\d{8}-\d\d \[bug\] B-20261220-01 cannot advance: the kickoff reads as rework"/);
   assert.doesNotMatch(text, /Loop is on/);
   // kit run while stuck: in 'stuck, and nothing changed', on a real agenda top (this top is hand-written)
   ledger.logCycle({ note: 'The owner said: approve it again. Advanced B-20261220-01.', done: ['build'], top });
-  assert.doesNotMatch(brief.render(brief.build()), /Loop is stuck/, 'a cycle that moved clears it');
+  assert.doesNotMatch(brief.render(brief.build()), /stuck/, 'a cycle that moved clears it');
   assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /The team is stuck/);
+  inbox.done(bug.id, { note: 'fixed' });
 });
 
 test('a cycle waiting on the owner, or on different work each time, is not stuck', async () => {
@@ -598,19 +603,24 @@ test('at #turn the items marked new come first', async () => {
 // Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
 // each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row; or with
 // `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
-async function stuckProject(fn, { loops = ['make'], bet = false } = {}) {
+async function newProject({ bet = false, overCap = !bet } = {}) {
   const { execFileSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
-  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), bet ? 'ok\n' : 'a\nb\nc\nd\ne\nf\ng\nh\n');
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), overCap ? 'a\nb\nc\nd\ne\nf\ng\nh\n' : 'ok\n');
   const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
   if (bet) {
     fs.mkdirSync(path.join(dir, 'product'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'product/vision.md'), '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
     kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S');
   }
+  return { dir, kit };
+}
+
+async function stuckProject(fn, { loops = ['make'], bet = false } = {}) {
+  const { dir, kit } = await newProject({ bet });
   const log = (note, loop) => kit('loop', 'log', '--note', note, '--done', 'quiet', '--loop', loop);
   for (const loop of loops) {
     log('Could not trim CLAUDE.md: the edit was refused.', loop);
@@ -619,12 +629,52 @@ async function stuckProject(fn, { loops = ['make'], bet = false } = {}) {
   process.env.KIT_ROOT = dir;
   try {
     const brief = await import('../lib/brief.mjs');
-    assert.match(brief.render(brief.build()), bet ? /Loop is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/ : /Loop is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/);
+    assert.match(brief.render(brief.build()), bet ? /Loop make is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/ : /Loop make is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/);
     return await fn(dir);
   } finally {
     process.env.KIT_ROOT = tmp;
   }
 }
+
+// I-20261220-66: stuck counts only ticks that changed nothing, and never the play loop's (a play round is its work).
+test('two ordinary play rounds after an owner steer, on a fresh project: not stuck (no ring, no banner, brief not stuck)', async () => {
+  const { dir, kit } = await newProject({ overCap: false });
+  kit('inbox', 'add', 'be harsher on clarity', '--kind', 'feedback', '--source', 'ask', '--for', 'play');
+  const said = kit('loop', 'log', '--loop', 'play', '--note', 'round 1: scored the portal, 3 findings', '--next', 'round 2 on the next build') +
+    kit('loop', 'log', '--loop', 'play', '--note', 'round 2: replayed 3 findings, 2 fixed', '--next', 'waiting on make');
+  assert.doesNotMatch(said, /stuck/, said);
+  assert.doesNotMatch(kit('brief'), /stuck/);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/);
+});
+
+test('a make cycle that committed work is not stuck, nor one in which a bet moved stage', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const a = await newProject({ bet: true });
+  execFileSync('git', ['init', '-q'], { cwd: a.dir });
+  a.kit('commit', '-m', 'the project');
+  a.kit('loop', 'log', '--note', 'Could not start the build: the tests are red.');
+  fs.mkdirSync(path.join(a.dir, 'team/design'), { recursive: true });
+  fs.writeFileSync(path.join(a.dir, 'team/design/rounding.md'), '# Rounding\n\nEach share rounds down; the cents left go to the first payers.\n');
+  a.kit('commit', '-m', 'rounding: the design');
+  const committed = a.kit('loop', 'log', '--note', 'Designed the rounding and committed it.');  assert.doesNotMatch(committed + a.kit('brief'), /stuck/, 'a commit of work moved it');
+  const b = await newProject({ bet: true });
+  b.kit('bet', 'new', 'Tip calculator', '--problem', 'tips are argued over', '--size', 'S');
+  b.kit('loop', 'log', '--note', 'Could not start the build: the tests are red.');
+  const tip = JSON.parse(b.kit('bet', 'list', '--json')).find((x) => x.title === 'Tip calculator');
+  b.kit('bet', 'drop', tip.id, '--reason', 'out of scope for milestone 1');
+  const moved = b.kit('loop', 'log', '--note', 'Dropped the tip calculator.');
+  assert.doesNotMatch(moved + b.kit('brief'), /stuck/, 'a bet that moved stage moved it');
+});
+
+test('the brief names the stuck loop, and clears as soon as the stuck row leaves the agenda, with no kit run', () => stuckProject(async (dir) => {
+  const { execFileSync } = await import('node:child_process');
+  const brief = () => execFileSync(process.execPath, [CLI, 'brief'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  assert.match(brief(), /^Loop make is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/m);
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'ok\n');
+  const after = brief();
+  assert.doesNotMatch(after, /stuck/, after);
+  assert.match(after, /^Loop is on: /m);
+}));
 
 test('stuck, and nothing changed: kit run still refuses, and says so', () => stuckProject(async (dir) => {
   const run = await import('../lib/run.mjs');
@@ -636,14 +686,16 @@ test('stuck, and nothing changed: kit run still refuses, and says so', () => stu
   assert.equal((await run.run()).ran, false, 'still stuck');
 }));
 
-// I-20261220-59: the refusal reads as a stop, to a person and to cron.
-test('kit run when stuck: "stopped: the team is stuck", the told-the-owner line, no FAILED or undefined, exit non-zero', () => stuckProject(async (dir) => {
+// I-20261220-59: the refusal reads as a stop, to a person and to cron. I-20261220-66: the bell rang when the second
+// cycle logged, so a refusal says it already told the owner, never the told line again.
+test('kit run when stuck: "stopped: the team is stuck", "already told the owner", no FAILED or undefined, exit non-zero', () => stuckProject(async (dir) => {
   const { spawnSync } = await import('node:child_process');
   for (const args of [['run'], ['run', '--cycles', '3']]) {
     const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
     const out = r.stdout + r.stderr;
     assert.match(out, /^stopped: the team is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/m, out);
-    assert.match(out, /^told the owner \(desktop\): The team is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)" \(last cycle: Still could not trim CLAUDE\.md\.\)\. Tell the team what to do in \/ask\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+    assert.match(out, /^already told the owner \(desktop\): The team is stuck \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+    assert.doesNotMatch(out, /^told the owner/m, out);
     assert.doesNotMatch(out, /FAILED|undefined|n\/a/, out);
     assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero when stuck`);
   }
@@ -680,7 +732,7 @@ test('stuck: a lead steer, a play finding, an unlabelled entry, --source ask wit
   // the owner decided it long before the team got stuck; the loop closes it now
   fs.appendFileSync(path.join(dir, 'team/bets/outbox.jsonl'), `${JSON.stringify({ id: r.id, status: 'approved', decision: 'approved', decided: '2000-01-01T00:00:00Z', decidedBy: 'owner (terminal)' })}\n`);
   outbox.done(r.id, { note: 'closed by the loop' });
-  assert.match(brief.render(brief.build()), /Loop is stuck/);
+  assert.match(brief.render(brief.build()), /Loop make is stuck/);
   assert.equal((await run.run()).ran, false, 'still stuck');
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
 }));
@@ -701,25 +753,26 @@ test('stuck on a bet: an agent\'s inbox add (any kind; no source, --source ask w
     const run = kit('run');
     assert.match(run.stdout, /the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/, `${a[0]}: ${run.stdout}${run.stderr}`);
     assert.ok(!fs.existsSync(path.join(dir, 'ran')), `${a[0]}: no cycle is paid for`);
-    assert.match(kit('brief').stdout, /Loop is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/, a[0]);
+    assert.match(kit('brief').stdout, /Loop make is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/, a[0]);
     assert.equal(kit('portal').status, 0);
     assert.match(fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8'), /id="banner"><b>The team is stuck:<\/b>/, a[0]);
   }
   assert.match(kit('agenda', '--loop', 'make').stdout, /P1 inbox +I-\d{8}-\d\d \[bug\] kit bug: bet advance refused/, 'the agent\'s row is on top');
 }, { bet: true }));
 
-test('two loops stuck: make\'s top changes, so make ends and play stays stuck; then play ends too, and both stay ended', () => stuckProject(async () => {
+// The play loop never counts toward stuck (I-20261220-66), so the second loop here is lead.
+test('two loops stuck: make\'s top changes, so make ends and lead stays stuck; then lead ends too, and both stay ended', () => stuckProject(async () => {
   const ledger = await import('../lib/ledger.mjs');
   assert.equal(ledger.stuck({ loop: 'make' })?.loop, 'make');
-  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play');
+  assert.equal(ledger.stuck({ loop: 'lead' })?.loop, 'lead');
   assert.equal(ledger.stuck({ loop: 'make', rows: [{ what: 'other work' }, { what: 'CLAUDE.md has 9 lines (cap 5)' }] })?.loop, 'make', 'other work on top, the stuck row still there: not fixed');
   assert.equal(ledger.stuck({ loop: 'make', rows: [{ what: 'other work' }] }), null, 'make: the cause was fixed');
-  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play', 'play is still stuck: make\'s agenda says nothing about it');
-  assert.equal(ledger.stuck()?.loop, 'play');
-  assert.equal(ledger.stuck({ loop: 'play', rows: [{ what: 'other play work' }] }), null);
-  assert.equal(ledger.stuck({ loop: 'make' }), null, 'make stays ended: play\'s ending did not overwrite it');
+  assert.equal(ledger.stuck({ loop: 'lead' })?.loop, 'lead', 'lead is still stuck: make\'s agenda says nothing about it');
+  assert.equal(ledger.stuck()?.loop, 'lead');
+  assert.equal(ledger.stuck({ loop: 'lead', rows: [{ what: 'other lead work' }] }), null);
+  assert.equal(ledger.stuck({ loop: 'make' }), null, 'make stays ended: lead\'s ending did not overwrite it');
   assert.equal(ledger.stuck(), null);
-}, { loops: ['make', 'play'] }));
+}, { loops: ['make', 'lead'] }));
 
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
