@@ -275,3 +275,13 @@ test('under kit run, a cycle whose own loop log rang does not ring again at its 
   const s = await run.run();
   assert.equal(s.told[0], 'Your call: Pick a logo. The team recommends: b.');
 });
+
+test('kit run stopping on the budget prints "told the owner (desktop): ..." once, the only place a headless stop shows', async () => {
+  const { execFileSync } = await import('node:child_process');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1 } }));
+  const kitRun = () => execFileSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const out = kitRun();
+  assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
+  assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$1\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
+  assert.doesNotMatch(kitRun(), /told the owner/, 'the same stop is not told twice');
+});

@@ -505,6 +505,7 @@ async function main() {
         return;
       }
       const r = await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) });
+      if (r.told?.length) console.log(`told the owner (desktop): ${r.told.join(' | ')}`);
       if (!r.ran) return console.log(r.cmd ? `${r.reason}: ${r.cmd} ${r.args.map((a) => JSON.stringify(a)).join(' ')}` : r.reason);
       console.log(`cycle ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)} (written to team/ledger/cost.jsonl)`);
       if (r.result) console.log(r.result);
