@@ -210,6 +210,12 @@ export async function run({ dryRun = false, budget, cycles = 1 } = {}) {
   }
   // a failed run stops headless runs while its driver is the configured one, until a run works
   runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
+  // a cycle that ran and logged no make row of its own is still a cycle: a quiet tick on the top row it was given,
+  // which counts toward stuck (I-20261220-84: a silent driver ran paid cycles with no stop). A failed run is its own stop
+  if (r.ok && !ledger.cycles().slice(before).some((x) => (x.loop || 'make') === 'make')) {
+    const progress = await import('./progress.mjs');
+    ledger.logCycle({ note: 'the cycle logged nothing', done: ['quiet'], loop: 'make', top: agenda.build({ loop: 'make' }).rows[0], ...progress.tick('make') });
+  }
   return { ran: true, ...r, told: await told() };
 }
 
