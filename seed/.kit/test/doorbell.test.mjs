@@ -936,6 +936,20 @@ test('kit run with only the interview on make\'s agenda: no cycle, says the team
   }
 });
 
+// I-20261220-72: --cycles N --dry-run started real, paid cycles
+test('kit run --cycles 3 --dry-run starts no cycle, books nothing, and says what the cycles would do', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject();
+  const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '3', '--dry-run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const out = r.stdout + r.stderr;
+  assert.equal(r.status, 0, out);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')), `no cycle started: ${out}`);
+  assert.ok(!fs.existsSync(path.join(dir, 'team/ledger/cost.jsonl')), 'nothing booked');
+  assert.match(kit('loop', 'recent'), /no cycles yet/);
+  assert.match(out, /^dry run: up to 3 cycles; the first would work "CLAUDE\.md has 9 lines \(cap 5\)", and each later one the agenda's top row when it starts: .*cycle\.cjs/m);
+  assert.doesNotMatch(out, /cycle 1 finished|\d+ cycles, \$/);
+});
+
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-noagenda-'));
