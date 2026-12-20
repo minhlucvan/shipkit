@@ -5,13 +5,15 @@
 // files and closes itself while it is not moving (review 952934b5b2f9221c): an agent's inbox item, outbox item or
 // bet that did not exist yet when the loop stopped moving, then closed, withdrawn or dropped, never counts. One that
 // existed then, one the owner filed (with the owner's proof), or one the owner decided, does. Ids, not times: the kit's clock is in seconds.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import * as bets from './bets.mjs';
 import { KIT_STATE } from './commit.mjs';
 import * as inbox from './inbox.mjs';
 import * as ledger from './ledger.mjs';
 import * as outbox from './outbox.mjs';
 import * as repos from './repos.mjs';
-import { config, readLog } from './store.mjs';
+import { config, file, readLog } from './store.mjs';
 
 /** The day budget in team/config.json now and what today spent, so a raise is seen against a stuck episode's start
  * and a budget stop is checked against the spend (I-20261220-79). */
@@ -24,11 +26,24 @@ function dayBudget() {
   }
 }
 
-/** The work's state now: each repo's head, each bet's stage, the verdict count, the open inbox and outbox items. */
+/** Each active bet's own research and design docs, as a short hash (I-20261220-83): writing them is that bet's work,
+ * committed or not yet. */
+function docs() {
+  const out = {};
+  for (const b of bets.all().filter((x) => bets.ACTIVE.includes(x.stage))) {
+    const text = ['research', 'design'].map((d) => file('team', d, `${b.id}.md`)).filter((p) => fs.existsSync(p)).map((p) => fs.readFileSync(p, 'utf8'));
+    if (text.length) out[b.id] = crypto.createHash('sha1').update(text.join('\0')).digest('hex').slice(0, 12);
+  }
+  return out;
+}
+
+/** The work's state now: each repo's head, each bet's stage and docs, the verdict count, the open inbox and outbox
+ * items, the day's budget and spend. */
 export function mark() {
   return {
     heads: Object.fromEntries(['.', ...repos.list().map((r) => r.name)].map((n) => [n, repos.head(n) || ''])),
     stages: Object.fromEntries(bets.all().map((b) => [b.id, b.stage])),
+    docs: docs(),
     verdicts: readLog('team/ledger/verdicts.jsonl').length,
     open: [...inbox.openItems(), ...outbox.openItems()].map((r) => r.id),
     ...dayBudget(),
