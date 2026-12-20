@@ -691,6 +691,32 @@ test('idle ticks with the loop\'s own outbox items filed then closed, or its own
   assert.match(bet, stuckLine, 'bets');
 });
 
+// a --source label is the agent's to write: only the owner's proof (as ledger.stuck reads it) makes an item the owner's
+test('idle ticks with an agent\'s own --source ask inbox items filed and done inside the window still make the loop stuck', async () => {
+  const brief = await churn(
+    (kit, n) => kit('inbox', 'add', `the owner said ${n}: trim it`, '--kind', 'bug', '--source', 'ask').match(/I-\d{8}-\d\d/)[0],
+    (kit, id) => kit('inbox', 'done', id, '--note', 'trimmed'),
+  );
+  assert.match(brief, stuckLine);
+});
+
+test('closing an owner-proven inbox item filed inside the window counts as moved', async () => {
+  const { chats, said } = await import('./said.mjs');
+  const { kit, dir } = await newProject();
+  chats(dir);
+  try {
+    idleTick(kit, 'Could not trim CLAUDE.md (0).');
+    said('raise the cap to 20 lines');
+    const id = kit('inbox', 'add', 'raise the cap to 20 lines', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'raise the cap to 20 lines', '--relay', 'ask').match(/I-\d{8}-\d\d/)[0];
+    idleTick(kit, 'Could not trim CLAUDE.md (1).');
+    kit('inbox', 'done', id, '--note', 'raised');
+    idleTick(kit, 'Raised the cap.');
+    assert.equal(JSON.parse(kit('loop', 'recent', '--json', '-n', '1')).at(-1).moved, true);
+  } finally {
+    delete process.env.KIT_TRANSCRIPTS;
+  }
+});
+
 test('closing an item filed before the stuck window still counts as moved', async () => {
   const { kit } = await newProject();
   const id = kit('inbox', 'add', 'the owner\'s old question: why the cap?', '--kind', 'question').match(/I-\d{8}-\d\d/)[0];
