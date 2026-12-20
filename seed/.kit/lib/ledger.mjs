@@ -76,11 +76,6 @@ export function logCycle({ note, done = [], next = '', loop = 'make', top, mark,
   if (!String(note || '').trim()) throw new Error('loop log needs --note: what changed, what was decided, what was learned');
   if (!LOOPS.includes(loop)) throw new Error(`--loop must be one of ${LOOPS.join(', ')}`);
   const at = top && { p: top.p, kind: top.kind, what: top.what, waits: /^(log the cycle|stop)/.test(top.cmd || '') };
-  // the top row's bet had its own research or design doc changed since the loop's last tick: that bet moved
-  // (I-20261220-83); another bet's doc, or an inbox, outbox or bet entry, is not
-  const id = at?.what.match(/^(B-\d{8}-\d\d) /)?.[1];
-  const prev = (cycles().filter((c) => (c.loop || 'make') === loop).at(-1) || cycles().at(-1))?.mark;
-  if (moved !== true && id && mark?.docs && prev?.docs && mark.docs[id] !== prev.docs[id]) moved = true;
   return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim(), ...(at ? { top: at } : {}), ...(mark ? { mark } : {}), ...(moved !== undefined ? { moved } : {}) });
 }
 
