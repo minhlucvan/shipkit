@@ -440,7 +440,7 @@ async function main() {
       if (sub && !roles[sub]) throw new Error('kit role make|play|lead|ask');
       const had = (() => { try { return Object.values(JSON.parse(fs.readFileSync(path.join(root(), '.kit', 'state', 'roles.json'), 'utf8'))); } catch { return []; } })();
       if (!sub || !had.includes(sub)) return console.log(!sub && had.length ? `registered here: ${[...new Set(had)].join(', ')}` : `none is registered: no session in this folder ${sub ? `registered as ${sub}` : 'has a role'} (the kit guard records one when a Claude Code session here runs ./kit role make|play|lead|ask)`);
-      return console.log(`this session is ${roles[sub]}`);
+      return console.log(`a session in this folder registered as ${roles[sub]}`); // which one asks, it cannot tell
     }
     case 'wait': {
       const { wait } = await import('./lib/wait.mjs');
