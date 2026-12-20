@@ -85,8 +85,9 @@ test('the loops wind down before the budget, and the owner is told once about wh
   put('team/config.json', JSON.stringify(cfg));
   const r = outbox.add('Try the new levels', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
   const told = packs.notify();
-  assert.ok(told.some((l) => l.includes(r.id) && /the team recommends a/.test(l)));
-  assert.ok(!packs.notify().some((l) => l.includes(r.id)), 'told once');
+  assert.equal(told[0], 'Your call: Try the new levels. The team recommends: a.', 'the doorbell names the title, never the id');
+  assert.ok(told[1].endsWith(`(lands on #${r.id})`));
+  assert.deepEqual(packs.notify(), [], 'told once');
   assert.ok(fs.existsSync(packs.portal()));
   outbox.withdraw(r.id);
 });
