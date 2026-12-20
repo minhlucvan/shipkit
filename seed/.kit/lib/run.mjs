@@ -48,18 +48,24 @@ export function billed(json, prices = config().prices || {}) {
   return note ? { usd: +total.toFixed(6), note } : { usd: +total.toFixed(6) };
 }
 
+/** A run's tokens: the sums of modelUsage (every call, subagents too, what billed() priced); top-level "usage" is
+ * only part of the run, so it is the fallback for a report without per-model counts. */
+function tokens(json) {
+  const models = Object.values(json.modelUsage || {}).filter((x) => x.inputTokens != null || x.outputTokens != null);
+  const u = json.usage || {};
+  if (!models.length) return { tokensIn: u.input_tokens, tokensOut: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens };
+  const sum = (k) => models.reduce((s, x) => s + (x[k] || 0), 0);
+  return { tokensIn: sum('inputTokens'), tokensOut: sum('outputTokens'), cacheRead: sum('cacheReadInputTokens'), cacheWrite: sum('cacheCreationInputTokens') };
+}
+
 /** Parse a claude --output-format json result. */
 export function parseClaude(stdout, prices) {
   const text = String(stdout || '').trim();
   const json = JSON.parse(text.slice(text.lastIndexOf('\n{') + 1 || 0));
-  const u = json.usage || {};
   return {
     ...billed(json, prices),
     minutes: json.duration_ms != null ? +(json.duration_ms / 60000).toFixed(2) : undefined,
-    tokensIn: u.input_tokens,
-    tokensOut: u.output_tokens,
-    cacheRead: u.cache_read_input_tokens,
-    cacheWrite: u.cache_creation_input_tokens,
+    ...tokens(json),
     session: json.session_id || '',
     model: Object.keys(json.modelUsage || {})[0] || '',
     ok: !json.is_error && json.subtype === 'success',
