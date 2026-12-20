@@ -175,10 +175,14 @@ export async function run({ dryRun = false, budget } = {}) {
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
   if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
   // the cause fixed ends a stuck episode: the stuck row is gone from the loop's agenda (ledger.stuck remembers it)
-  (await import('./agenda.mjs')).settleStuck();
+  const agenda = await import('./agenda.mjs');
+  agenda.settleStuck();
   // kit run runs the make loop: another loop being stuck shows on the banner, and does not stop it
   const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
   if (stuck) return { ran: false, halts: true, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told(), said: rung(stuck, (await import('./packs.mjs')).DIR) }) };
+  // before the owner's interview nothing can be researched or built: a paid cycle would only say so (I-20261220-68)
+  const top = agenda.build({ loop: 'make' }).rows[0];
+  if (top?.kind === 'kickoff' && /waiting for the owner's interview/.test(top.what)) return { ran: false, halts: true, reason: 'the team waits for your interview: run /ask kickoff in Claude Code in this folder. No cycle started, nothing booked.' };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   let r;
