@@ -62,9 +62,10 @@ the team; read its reason, fix the plan or the contract, and run again.
 only at the bar on every one. Below it, its notes are your next work, worst first: fix those, commit, and it plays
 again (`./kit judge rounds B-...` shows the trend). Under `/lead` the lead runs the player; never score your own build.
 
-In an open session that has browser tools (the owner runs `/loop /lead` in Claude), judge the product with them
-instead: `./kit judge start B-... --kind product` prints the judge's prompt; give it word for word to a fresh
-subagent (Agent tool) and wait. Headless, `./kit judge run` uses `./kit browse` (Chrome on this machine).
+Under `kit run` (unattended), always `./kit judge run`: the judge runs in its own process and records its verdict
+(a cycle cannot, so `judge start` refuses there); it uses `./kit browse` (Chrome on this machine). In an open
+session with browser tools (`/loop /lead`), use them instead: `./kit judge start B-... --kind product` prints the
+judge's prompt; give it word for word to a fresh subagent (Agent tool) and wait.
 
 A fail comes with file:line or the step that broke: `./kit bet rework B-... --note "<their words>"` and go
 back to step 2. Never record a verdict yourself.

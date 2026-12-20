@@ -62,8 +62,8 @@ export function build({ loop = '' } = {}) {
     const played = judge.latest(b.id, 'product');
     const head = judge.codeState();
     const paused = judge.paused(b.id);
-    if (paused) rows.push({ p: 2, kind: 'play', loop: 'play', what: `${b.id}: round ${paused.token} was interrupted on this build`, why: 'finish it rather than play it again from the start', cmd: `./kit judge start ${b.id} --kind product (resumes it: the brief says what is saved)` });
-    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });
+    if (paused) rows.push({ p: 2, kind: 'play', loop: 'play', what: `${b.id}: round ${paused.token} was interrupted on this build`, why: 'finish it rather than play it again from the start', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product (resumes it: the brief says what is saved)` });
+    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });
     const r = judge.rounds(b.id);
     const last = r.rounds.at(-1);
     if (r.stuck) rows.push({ p: 1, kind: 'quality', what: `${b.id} quality is stuck: three play rounds and ${last.weakest} is still ${last.min} (bar ${r.bar})`, why: 'polishing the same approach again will not lift it', cmd: `change the approach for ${last.weakest} (stack, art, design), or ask the owner for a direction: ./kit judge rounds ${b.id}` });
