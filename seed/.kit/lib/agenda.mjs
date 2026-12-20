@@ -64,7 +64,8 @@ export function build({ loop = '' } = {}) {
     const paused = judge.paused(b.id);
     // `judge`: a product round kit run starts itself between cycles (B-20261220-18)
     if (paused) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: round ${paused.token} was interrupted on this build`, why: 'finish it rather than play it again from the start', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product (resumes it: the brief says what is saved)` });
-    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });    const r = judge.rounds(b.id);
+    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });
+    const r = judge.rounds(b.id);
     const last = r.rounds.at(-1);
     if (r.stuck) rows.push({ p: 1, kind: 'quality', what: `${b.id} quality is stuck: three play rounds and ${last.weakest} is still ${last.min} (bar ${r.bar})`, why: 'polishing the same approach again will not lift it', cmd: `change the approach for ${last.weakest} (stack, art, design), or ask the owner for a direction: ./kit judge rounds ${b.id}` });
     else if (last && last.verdict !== 'pass') rows.push({ p: 2, kind: 'quality', what: `${b.id} plays below the bar: ${Object.entries(last.scores).filter(([, v]) => v < r.bar).map(([k, v]) => `${k} ${v}`).join(', ')} (bar ${r.bar})`, why: 'the play loop scored it; the owner only sees work at the bar', cmd: `/build ${b.id}: fix what the player listed, worst first (./kit judge list ${b.id}), then play it again` });
@@ -104,7 +105,9 @@ export function build({ loop = '' } = {}) {
   return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', staleStop, spentToday: spent };
 }
 
-const BUDGET_STOP = /budget (is )?spent|daily budget|wind(ing)? ?down|wound down|next day|\$[\d.]+ of \$[\d.]+/i;
+// only a claim that the budget stopped the work: spent, a wind-down for budget, the next day for budget, never a cost
+// note ("spent $3 of $45 estimated", "daily budget $5")
+const BUDGET_STOP = /\bbudget (is |was )?(spent|exhausted|used up)\b|\bstopped for (the )?budget\b|\b(wound|wind(ing)?) ?down\b.{0,40}\bbudget\b|\bbudget\b.{0,40}\b(wound|wind(ing)?) ?down\b|\bnext day\b.{0,60}\bbudget\b|\bbudget\b.{0,60}\bnext day\b/i;
 export const STALE_STOP = 'the last cycle stopped for budget; the budget now allows work: follow the rows';
 export const ROWS_WIN = "the agenda's rows win over the last cycle's note: the note is context, the rows are what to do";
 
