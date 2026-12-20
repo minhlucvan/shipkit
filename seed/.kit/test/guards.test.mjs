@@ -518,9 +518,37 @@ test('a session that never ran ./kit role is refused --via-chat and --quote; one
   }
   const role = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'role', 'ask'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   assert.equal(role.status, 0, role.stderr);
-  assert.match(role.stdout, /^this session is ask: /);
+  assert.match(role.stdout, /^a session in this folder registered as ask: /);
   assert.equal(call('S-asks', './kit role ask').status, 0);
   assert.equal(call('S-asks', cmd).status, 0, 'a registered ask session relays');
+});
+
+// I-20261220-86: two CLI misreads from play round 7
+test('-h and --help print the help', () => {
+  for (const flag of ['-h', '--help']) {
+    const r = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), flag], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
+    assert.equal(r.status, 0, `${flag}: ${r.stderr}`);
+    assert.match(r.stdout, /^kit: the project's autonomous team kit$/m, flag);
+  }
+});
+
+test('./kit role in a folder where nothing registered a role says none is registered, not "this session is ask"', () => {
+  const dir = tempDir('kit-role-');
+  fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 'r' }));
+  const role = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'role', ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  for (const a of [[], ['ask']]) {
+    const r = role(...a);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^none is registered: /, JSON.stringify(a));
+    assert.doesNotMatch(r.stdout, /this session is|registered as ask:/);
+  }
+  // the guard records it when a Claude Code session in the folder runs ./kit role ask, before the command runs
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const g = spawnSync('node', [hook], { input: JSON.stringify({ session_id: 'S-r', tool_name: 'Bash', tool_input: { command: './kit role ask' } }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: dir, KIT_RUN: '', KIT_WORKER: '' } });
+  assert.equal(g.status, 0, g.stderr);
+  // it cannot tell which session asks: it says a session in this folder registered as ask (review 66ce96be50ff072b)
+  assert.match(role('ask').stdout, /^a session in this folder registered as ask: the owner's own session; /);
 });
 
 // I-20261220-79: a raised budget in team/config.json ends a budget-caused stuck episode as the owner's word, because no

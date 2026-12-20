@@ -24,7 +24,8 @@ function dayBudget() {
   }
 }
 
-/** The work's state now: each repo's head, each bet's stage, the verdict count, the open inbox and outbox items. */
+/** The work's state now: each repo's head, each bet's stage, the verdict count, the open inbox and outbox items, the
+ * day's budget and spend. A bet's own research or design doc moves it once committed (work(), I-20261220-83). */
 export function mark() {
   return {
     heads: Object.fromEntries(['.', ...repos.list().map((r) => r.name)].map((n) => [n, repos.head(n) || ''])),

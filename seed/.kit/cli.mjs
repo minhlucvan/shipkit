@@ -93,9 +93,9 @@ const HELP = `kit: the project's autonomous team kit
   kit skill|agent adopt NAME --from FILE        install a skill or specialist the team wrote elsewhere (.claude/ is guarded)
   kit tool [NAME ARGS...]                     list the project's tools, or run team/tools/NAME.mjs|.py
   kit friction [--json]                       the folder against its caps (exit 1 when over)
-  kit run [--cycles N] [--dry-run] [--budget USD]   unattended cycles (each billed and logged) until nothing is left to do`;
+  kit run [--cycles N] [--dry-run] [--budget USD] [--retry]   unattended cycles (each billed and logged) until nothing is left to do; --retry: the owner's one-off after fixing a failed run, not for cron`;
 
-const BOOL = new Set(['notify', 'fresh', 'json', 'all', 'dryRun', 'viaChat', 'human', 'static', 'ratchet', 'adopt', 'help', 'scorecard', 'render', 'mjs']);
+const BOOL = new Set(['notify', 'fresh', 'json', 'all', 'dryRun', 'viaChat', 'human', 'static', 'ratchet', 'adopt', 'help', 'scorecard', 'render', 'mjs', 'retry']);
 
 function parse(argv) {
   const pos = [];
@@ -435,10 +435,12 @@ async function main() {
       return console.log(Object.entries(m).map(([k, v]) => `${k.padEnd(11)} ${v}`).join('\n') + '\n(team/config.json "models": the lead passes these as the model when it starts each session and subagent)');
     }
     case 'role': {
-      // the guard records this session's role when it sees this command; here, say what the role may do
+      // the guard records the role when it sees this command, before it runs; say what it may do, or that none is (I-86)
       const roles = { make: 'make: research, design, build and fix; never score the product', play: 'play: you are the player. You see the product through the browser and ./kit; repos/, team/design/, team/research/ and git are closed to you, and you write only evidence under team/judge/', lead: 'lead: run make and play, read them, steer; build and score nothing yourself', ask: "ask: the owner's own session; you carry their words to the team and may relay them (--via-chat)" };
-      if (!roles[sub]) throw new Error('kit role make|play|lead|ask');
-      return console.log(`this session is ${roles[sub]}`);
+      if (sub && !roles[sub]) throw new Error('kit role make|play|lead|ask');
+      const had = (() => { try { return Object.values(JSON.parse(fs.readFileSync(path.join(root(), '.kit', 'state', 'roles.json'), 'utf8'))); } catch { return []; } })();
+      if (!sub || !had.includes(sub)) return console.log(!sub && had.length ? `registered here: ${[...new Set(had)].join(', ')}` : `none is registered: no session in this folder ${sub ? `registered as ${sub}` : 'has a role'} (the kit guard records one when a Claude Code session here runs ./kit role make|play|lead|ask)`);
+      return console.log(`a session in this folder registered as ${roles[sub]}`); // which one asks, it cannot tell
     }
     case 'wait': {
       const { wait } = await import('./lib/wait.mjs');
@@ -502,7 +504,7 @@ async function main() {
         return;
       }
       const many = num(f.cycles) > 1 && !f.dryRun;
-      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget), cycles: num(f.cycles) })];
+      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), retry: Boolean(f.retry), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget), cycles: num(f.cycles), retry: Boolean(f.retry) })];
       const out = runner.report(rs, { many });
       console.log(out.text);
       process.exitCode = out.code;
@@ -510,6 +512,7 @@ async function main() {
     }
     case undefined:
     case 'help':
+    case '-h':
     case '--help':
       return console.log(HELP);
   }

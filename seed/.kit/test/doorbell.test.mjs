@@ -339,7 +339,9 @@ test('a run that fails stops the loop: it rings once, shows at #banner with what
   assert.doesNotMatch(text, /Loop is on/);
   assert.deepEqual((await run.run()).told, [], 'the same failure rings once');
   agent('done\n', 0);
-  assert.ok((await run.run()).ok);
+  // I-87: while the stop holds plain kit run starts no cycle; the owner who topped up retries
+  assert.match((await run.run()).reason, /^headless runs are stopped: /);
+  assert.ok((await run.run({ retry: true })).ok);
   assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works on the same driver clears the stop');
 });
 
@@ -404,7 +406,7 @@ test('under kit run, a cycle whose own loop log rang does not ring again at its 
     put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8', timeout: 120000 }));\n${body}\n`);
     put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 100 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
   };
-  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two');");
+  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two', '--done', 'research');");
   const r = await run.run();
   assert.ok(r.ok, r.result);
   assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
@@ -547,15 +549,17 @@ test('a driver at an absolute path that does not exist: "stopped: ... not-instal
 // I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
 test('a stop after a recovery rings again: fail, a run that works, fail', async () => {
   const run = await import('../lib/run.mjs');
+  // the run that works logs its cycle, as a working cycle does: one that logs nothing is a quiet tick (I-84)
   const agent = (body, exit) => {
-    put('.fake/again.mjs', `process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
+    const log = exit ? '' : `import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [${JSON.stringify(CLI)}, 'loop', 'log', '--note', 'worked', '--done', 'build'], { timeout: 120000 });\n`;
+    put('.fake/again.mjs', `${log}process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
     put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/again.mjs')] } }));
   };
   agent('API Error: 402 Insufficient Balance\n', 1);
   assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/);
   assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
   agent('done\n', 0);
-  assert.ok((await run.run()).ok);
+  assert.ok((await run.run({ retry: true })).ok, 'the owner retries (I-87): a run that works recovers');
   agent('API Error: 402 Insufficient Balance\n', 1);
   assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/, 'a new stop after a recovery rings again');
 });
@@ -1077,4 +1081,190 @@ test('kit loop log logs the cycle even when the agenda cannot be built, without 
   const last = fs.readFileSync(path.join(dir, 'team/ledger/loop.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
   assert.equal(last.note, 'worked on it');
   assert.equal(last.top, undefined);
+});
+
+// I-20261220-83: a cycle that commits its own bet's design doc moves that bet; the team writing it is not stuck
+async function designedBet() {
+  const { execFileSync } = await import('node:child_process');
+  const p = await newProject({ bet: true });
+  fs.mkdirSync(path.join(p.dir, 'product/journeys'), { recursive: true });
+  fs.writeFileSync(path.join(p.dir, 'product/journeys/split.md'), '# Split\nGiven four friends and a bill of $83.10\nWhen they split it\nThen each sees an exact share in cents\n');
+  const id = JSON.parse(p.kit('bet', 'list', '--json'))[0].id;
+  p.kit('bet', 'score', id, '--reach', '50', '--impact', '0.5', '--confidence', '0.9', '--cost-usd', '0.3', '--sources', 'bench', '--evidence', 'proven');
+  p.kit('bet', 'advance', id);
+  p.kit('bet', 'set', id, '--journey', 'split', '--ui', 'none', '--done-when', 'true');
+  p.kit('bet', 'advance', id);
+  execFileSync('git', ['init', '-q'], { cwd: p.dir });
+  p.kit('commit', '-m', 'the project');
+  const top = () => JSON.parse(p.kit('agenda', '--loop', 'make', '--json')).rows[0];
+  assert.match(top().what, new RegExp(`^${id} designed: Split a bill`), JSON.stringify(top()));
+  return { ...p, id, top };
+}
+const stuckOnDesigned = /^Loop make is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d designed: Split a bill/m;
+
+test('a bet at designed: two cycles that each commit its design doc are not stuck', async () => {
+  const { dir, kit, id } = await designedBet();
+  fs.mkdirSync(path.join(dir, 'team/design'), { recursive: true });
+  for (const n of [1, 2, 3]) {
+    fs.writeFileSync(path.join(dir, `team/design/${id}.md`), `# Split a bill\n\nThe rounding, part ${n}: each share rounds down; the cents left go to the first payers.\n`);
+    kit('loop', 'log', '--note', `Wrote part ${n} of the design.`, '--done', 'quiet');
+    kit('commit', '-m', `${id}: the design, part ${n}`);
+  }
+  assert.doesNotMatch(kit('brief'), stuckOnDesigned);
+});
+
+// review 66ce96be50ff072b: a commit is the movement, not the working copy: a cycle that flips a byte of its own doc
+// each tick leaves nothing to review, and goes stuck
+test('a bet at designed: uncommitted edits to the bet\'s own docs across two ticks still go stuck', async () => {
+  const { dir, kit, id } = await designedBet();
+  for (const d of ['design', 'research']) fs.mkdirSync(path.join(dir, `team/${d}`), { recursive: true });
+  kit('loop', 'log', '--note', 'Read the journey.', '--done', 'quiet');
+  for (const [n, d] of [[1, 'design'], [2, 'research'], [3, 'design']]) {
+    fs.writeFileSync(path.join(dir, `team/${d}/${id}.md`), `# Split a bill\n\nPart ${n}: each share rounds down; the cents left go to the first payers.\n`);
+    kit('loop', 'log', '--note', `Wrote part ${n} of the ${d} doc.`, '--done', 'quiet');
+  }
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+test('a bet at designed: two cycles that change another bet\'s design doc still go stuck', async () => {
+  const { dir, kit } = await designedBet();
+  fs.mkdirSync(path.join(dir, 'team/design'), { recursive: true });
+  kit('loop', 'log', '--note', 'Read the journey.', '--done', 'quiet');
+  for (const n of [1, 2, 3]) {
+    fs.writeFileSync(path.join(dir, 'team/design/B-20991231-01.md'), `# Another\n\nPart ${n}.\n`);
+    kit('loop', 'log', '--note', `Wrote part ${n} of another design.`, '--done', 'quiet');
+  }
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+test('a bet at designed: two cycles of only inbox churn on it still go stuck', async () => {
+  const { kit, id } = await designedBet();
+  for (const n of [1, 2, 3]) {
+    const item = kit('inbox', 'add', `${id}: check the rounding (${n})`, '--kind', 'bug').match(/I-\d{8}-\d\d/)[0];
+    kit('inbox', 'done', item, '--note', 'checked');
+    kit('loop', 'log', '--note', `Checked the rounding (${n}).`, '--done', 'quiet');
+    kit('commit', '-m', `${id}: checked the rounding (${n})`);
+  }
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+// I-20261220-84: play's silent driver ran 4 paid quiet cycles with no stop, because a cycle that logs no row is not
+// counted. kit run logs it as a quiet tick on the top row, and it counts toward stuck
+test('a silent driver (a cycle that writes no loop row) stops after 2 cycles with the stuck refusal', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject({ bet: true });
+  const runs = path.join(dir, 'runs');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n`);
+  const kitRun = () => spawnSync(process.execPath, [CLI, 'run', '--cycles', '4'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  // each run stops at its quiet cycle, as a cycle that logged quiet stops it; the third is refused as stuck
+  for (const n of [1, 2]) {
+    const q = kitRun();
+    assert.match(q.stdout, /^stopped: the cycle was quiet: the cycle logged nothing$/m, q.stdout + q.stderr);
+    assert.equal(fs.readFileSync(runs, 'utf8').length, n);
+  }
+  const r = kitRun();
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 2, 'two cycles ran, then it stopped');
+  assert.match(r.stdout, /^stopped: the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill.*\(last cycle: the cycle logged nothing\)\. Tell the team what to do in \/ask\.$/m, r.stdout);
+  const ticks = fs.readFileSync(path.join(dir, 'team/ledger/loop.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(ticks.map((t) => [t.loop, t.note, t.done]), [['make', 'the cycle logged nothing', ['quiet']], ['make', 'the cycle logged nothing', ['quiet']]]);
+  assert.match(ticks[0].top.what, /idea: Split a bill/);
+  assert.match(kit('brief'), stuckOnBet);
+});
+
+// I-20261220-87: kit run started a paid cycle on every call while its failed-run stop held, so a driver that kept
+// failing got a new failing cycle each time cron called (the owner heard only once)
+test('a failing driver: three kit run calls run exactly one cycle; the second and third are refused, naming the stop and how it clears', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir } = await newProject({ bet: true });
+  const runs = path.join(dir, 'runs');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\nconsole.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);\n`);
+  const kitRun = () => spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  const first = kitRun();
+  assert.notEqual(first.status, 0);
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 1);
+  for (const n of [2, 3]) {
+    const r = kitRun();
+    assert.notEqual(r.status, 0, `call ${n}`);
+    assert.match(r.stdout, REFUSED, `call ${n}: ${r.stdout}${r.stderr}`);
+    assert.equal(fs.readFileSync(runs, 'utf8').length, 1, `call ${n} ran no cycle`);
+  }
+});
+
+// I-87, the lead's decision: an owner who topped up resumes with ./kit run --retry; cron's plain kit run keeps refusing
+const REFUSED = /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then run \.\/kit run --retry \(or log a cycle in an open session, or name another driver in team\/config\.json\)\.$/m;
+async function failedDriver() {
+  const { spawnSync } = await import('node:child_process');
+  const p = await newProject({ bet: true });
+  const runs = path.join(p.dir, 'runs');
+  const driver = (ok) => fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? "console.log('done');" : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);"}\n`);
+  const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
+  const count = () => (fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').length : 0);
+  driver(false);
+  assert.match(kitRun().stdout, /^told the owner \(desktop\): Headless runs stopped: node cycle\.cjs failed: API Error: 402/m);
+  const plain = kitRun();
+  assert.match(plain.stdout, REFUSED, plain.stdout + plain.stderr);
+  assert.equal(count(), 1);
+  return { ...p, driver, kitRun, count };
+}
+
+test('--retry on a driver that works again: the probe runs and clears the stop, and the next plain kit run starts a cycle', async () => {
+  const { kit, driver, kitRun, count } = await failedDriver();
+  driver(true);
+  const r = kitRun('--retry', '--cycles', '2');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(count() >= 2, 'the probe ran');
+  assert.doesNotMatch(kit('brief'), /Loop is stopped/);
+  const before = count();
+  const next = kitRun();
+  assert.equal(next.status, 0, next.stdout + next.stderr);
+  assert.equal(count(), before + 1, 'the next plain kit run starts a cycle');
+});
+
+test('--retry on a driver that still fails: exactly one cycle, the stop stays, the owner is not rung again, and the line says so', async () => {
+  const { kit, kitRun, count } = await failedDriver();
+  const r = kitRun('--retry', '--cycles', '3');
+  assert.notEqual(r.status, 0);
+  assert.equal(count(), 2, 'exactly one probe cycle');
+  assert.match(r.stdout, /^the retry failed: headless runs stay stopped, and the owner was told before$/m, r.stdout);
+  assert.doesNotMatch(r.stdout, /^told the owner/m, 'not rung twice');
+  assert.match(kit('brief'), /Loop is stopped: node cycle\.cjs failed: API Error: 402/);
+  assert.match(kitRun().stdout, REFUSED, 'plain kit run still refuses');
+  assert.equal(count(), 2);
+});
+
+// review a26f14986d06fab3: a failed probe records its own line in the stop, still with no second ring
+test('a failed probe with a new failure line: the stop shows the new line, and the owner is not rung for it', async () => {
+  const { dir, kit, kitRun, count } = await failedDriver();
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(path.join(dir, 'runs'))}, 'x');\nconsole.log('API Error: 429 rate limited');\nprocess.exit(1);\n`);
+  const r = kitRun('--retry');
+  assert.equal(count(), 2);
+  assert.match(r.stdout, /^the retry failed: headless runs stay stopped, and the owner was told before$/m, r.stdout);
+  assert.doesNotMatch(r.stdout, /^told the owner/m);
+  assert.match(kit('brief'), /Loop is stopped: node cycle\.cjs failed: API Error: 429 rate limited\./);
+  const plain = kitRun();
+  assert.match(plain.stdout, /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 429 rate limited\. /m, plain.stdout);
+  assert.doesNotMatch(plain.stdout, /^told the owner/m, 'the probe\'s line was never rung');
+  assert.equal(count(), 2);
+});
+
+// review a26f14986d06fab3: "never started" is a flag recorded when the spawn itself fails, not the end of the text
+test('a paid driver failure whose output ends "was not found" is held like any other', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir } = await newProject({ bet: true });
+  const runs = path.join(dir, 'runs');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\nconsole.log('the split fixture was not found');\nprocess.exit(1);\n`);
+  const kitRun = () => spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  kitRun();
+  for (const n of [2, 3]) {
+    const r = kitRun();
+    assert.match(r.stdout, /^stopped: headless runs are stopped: node cycle\.cjs failed: the split fixture was not found\. /m, `call ${n}: ${r.stdout}`);
+  }
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 1, 'one paid cycle');
+});
+
+test('the help says --retry is the owner\'s one-off after a fix, not for cron', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const help = execFileSync(process.execPath, [CLI, 'help'], { encoding: 'utf8', timeout: 120000 });
+  assert.match(help, /^ {2}kit run \[--cycles N\] \[--dry-run\] \[--budget USD\] \[--retry\] .*--retry: the owner's one-off after fixing a failed run, not for cron/m, help);
 });

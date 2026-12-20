@@ -23,6 +23,7 @@ import fs from 'node:fs';
 const prompt = process.argv.at(-1);
 const bet = prompt.match(/bet (B-\\d{8}-\\d{2})/)[1];
 const kind = prompt.includes('code reviewer') ? 'code' : 'product';
+if (kind === 'product') { fs.mkdirSync('.kit/state', { recursive: true }); fs.appendFileSync('.kit/state/fake-rounds', 'x'); }
 if (kind === 'product' && process.env.FAKE_SLEEP_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLEEP_MS)));
 if (kind === 'product' && process.env.FAKE_JUDGE === 'fail-exit') { console.log('Chrome would not start; no verdict'); process.exit(1); }
 const low = (kind === 'product' && process.env.FAKE_JUDGE === 'fail-low') || (kind === 'code' && process.env.FAKE_REVIEW === 'fail');
@@ -116,7 +117,7 @@ test('a judge round that succeeds after a failed one clears the stop: brief and 
   const { dir, kit, id } = reviewedProject();
   assert.notEqual(kitRun(dir, [], { FAKE_JUDGE: 'fail-exit' }).status, 0);
   assert.match(kit('brief'), /^Loop is stopped: /m);
-  const ok = kitRun(dir);
+  const ok = kitRun(dir, ['--retry']); // the judge's own failure holds plain kit run (review a26f14986d06fab3)
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, new RegExp(`^judged ${id} in its own process \\(product: pass\\)`, 'm'));
   const brief = kit('brief');
@@ -267,4 +268,22 @@ test('below the bar with the rework done: no new bet, opportunities pack or week
   kit('judge', 'run', id, '--kind', 'code');
   assert.equal(top().judge, id);
   assert.deepEqual(rows().filter(starts), [], 'nor while its round waits');
+});
+
+// review a26f14986d06fab3: the failed-run stop is checked before the judge branch, so a judge that keeps failing is
+// not paid for on every plain kit run; --retry is the owner's one more round
+test('a failing product judge: three plain kit run calls book exactly one round; --retry then judges once more', () => {
+  const { dir, id } = reviewedProject();
+  const rounds = () => (fs.existsSync(path.join(dir, '.kit/state/fake-rounds')) ? fs.readFileSync(path.join(dir, '.kit/state/fake-rounds'), 'utf8').length : 0);
+  for (const n of [1, 2, 3]) {
+    const r = kitRun(dir, [], { FAKE_JUDGE: 'fail-exit' });
+    assert.notEqual(r.status, 0, `call ${n}`);
+    if (n > 1) assert.match(r.stdout, new RegExp(`^stopped: headless runs are stopped: the product judge failed on ${id}: Chrome would not start; no verdict\\. Look at the last run's output, then run \\./kit run --retry \\(or log a cycle in an open session, or name another driver in team/config\\.json\\)\\.$`, 'm'), `call ${n}: ${r.stdout}`);
+  }
+  assert.equal(rounds(), 1, 'one round booked');
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')), 'and no cycle');
+  const retry = kitRun(dir, ['--retry']);
+  assert.equal(retry.status, 0, retry.stdout + retry.stderr);
+  assert.match(retry.stdout, new RegExp(`^judged ${id} in its own process \\(product: pass\\)`, 'm'));
+  assert.equal(rounds(), 2, '--retry judged once more');
 });
