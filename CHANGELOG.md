@@ -2,15 +2,6 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
-## 2.8.1 (2026-12-20)
-
-- **Fixed: a new repo could stop the loop for good.** `./kit repo new` wrote the protected `team/repos.json` and
-  left it uncommitted; a cycle cut off after it (its budget, a crash) left every later agenda at "P0 protected:
-  stop" until a person committed a file only the kit had written. The kit now commits exactly the registration it
-  writes (`team/repos.json` and `team/rules/NAME.json`), right after writing it, and nothing else in hand. If
-  `team/repos.json` already has someone's uncommitted edit, it refuses instead of committing it as its own.
-- From `--update`: nothing to do.
-
 ## 2.8.0 (2026-12-20)
 
 - **Answer in your own words, with no request numbers.** "go with A", "it's good", "no: the tiles are too small".
