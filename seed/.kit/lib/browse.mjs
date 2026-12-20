@@ -3,6 +3,7 @@
 // .kit/state/browser, so storage survives between calls the way it does for a returning user.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { file, underTest } from './store.mjs';
 
@@ -79,6 +80,33 @@ async function connect(port) {
   throw Object.assign(new Error(`Chrome did not start in ${ceiling} s: the machine is busy, or Chrome is missing or broken`), { browserStart: true });
 }
 
+/** How long Chrome may take over one thing once started (opening its socket, a command, a load), in seconds: 30.
+ * Only under the test runner KIT_CHROME_STEP_S sets it (I-20261220-78: a stuck Chrome hung kit check and the judge). */
+export const stepCeiling = () => (underTest() && Number(process.env.KIT_CHROME_STEP_S) > 0 ? Number(process.env.KIT_CHROME_STEP_S) : 30);
+
+/** `p`, or past the step ceiling a named state: Chrome stopped answering during `what` (`browserStuck`), which is not
+ * a failure of the code. Never retried. */
+function within(p, what) {
+  const s = stepCeiling();
+  let timer;
+  const out = new Promise((_, j) => {
+    timer = setTimeout(() => j(Object.assign(new Error(`Chrome stopped answering after ${s} s (${what}): the machine is busy, or Chrome is stuck`), { browserStuck: true })), s * 1000);
+  });
+  return Promise.race([p, out]).finally(() => clearTimeout(timer));
+}
+
+/** A port nobody listens on now: browse never meets another call's Chrome on a port it guessed. */
+function freePort() {
+  return new Promise((res, rej) => {
+    const s = net.createServer();
+    s.once('error', rej);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => res(port));
+    });
+  });
+}
+
 /** Where --out saves: an absolute path as given, a relative one under the project. */
 export const outDir = (out) => (out ? path.resolve(file(), out) : '');
 
@@ -89,7 +117,7 @@ export async function browse(steps, { out = '', headless = true } = {}) {
   if (!bin) throw new Error('no Chrome, Chromium or Edge found: install one, or set KIT_CHROME to its path');
   const profile = file('.kit', 'state', 'browser');
   fs.mkdirSync(profile, { recursive: true });
-  const port = 9300 + Math.floor(Math.random() * 500);
+  const port = await freePort();
   const proc = spawn(bin, [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', ...(headless ? ['--headless=new'] : []), 'about:blank'], { stdio: 'ignore' });
   const lines = [];
   const files = [];
@@ -99,10 +127,14 @@ export async function browse(steps, { out = '', headless = true } = {}) {
     const up = await connect(port);
     if (up.said) lines.push(`Chrome started in ${up.seconds.toFixed(1)} s`);
     ws = new WebSocket(up.url);
-    await new Promise((r, j) => {
-      ws.onopen = r;
-      ws.onerror = () => j(new Error('could not connect to Chrome'));
-    });
+    await within(
+      new Promise((r, j) => {
+        ws.onopen = r;
+        ws.onerror = () => j(new Error('could not connect to Chrome'));
+      }),
+      'connecting',
+    );
+    let doing = 'opening the page';
     let n = 0;
     const waiting = new Map();
     const events = [];
@@ -117,11 +149,14 @@ export async function browse(steps, { out = '', headless = true } = {}) {
       if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(`console.error: ${d.params.args.map((a) => a.value ?? a.description).join(' ')}`);
     };
     const send = (method, params = {}) =>
-      new Promise((res, rej) => {
-        const id = ++n;
-        waiting.set(id, { res, rej });
-        ws.send(JSON.stringify({ id, method, params }));
-      });
+      within(
+        new Promise((res, rej) => {
+          const id = ++n;
+          waiting.set(id, { res, rej });
+          ws.send(JSON.stringify({ id, method, params }));
+        }),
+        doing,
+      );
     const evaluate = async (expr) => {
       const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split('\n')[0] || 'script error');
@@ -152,6 +187,7 @@ export async function browse(steps, { out = '', headless = true } = {}) {
     for (const raw of steps) {
       if (!raw.trim() || raw.trim().startsWith('#')) continue;
       const [verb, a, b] = parseStep(raw);
+      doing = raw.trim().slice(0, 80);
       try {
         if (verb === 'goto') {
           await send('Page.navigate', { url: a });
@@ -209,6 +245,7 @@ export async function browse(steps, { out = '', headless = true } = {}) {
         else throw new Error(`unknown step "${verb}": ${Object.keys(STEPS).join(', ')}`);
         if (verb === 'offline') await send('Network.enable');
       } catch (e) {
+        if (e.browserStuck) throw e; // the browser, not the step: its own state, as a Chrome that did not start
         errors.push(`step "${raw.trim()}": ${e.message}`);
         break;
       }

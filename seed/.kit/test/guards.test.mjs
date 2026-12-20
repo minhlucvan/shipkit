@@ -151,7 +151,7 @@ test('browse --out: an absolute path is that path; a relative one is under the p
 // code reason. A stand-in for the Chrome binary: it opens its debugging port after `delay` ms (never, when -1) and
 // answers the DevTools protocol just enough for an `eval` step (a bare WebSocket over node:http). It exits when its
 // client disconnects, as a Chrome closed by its last client would, so no call meets a previous call's Chrome.
-// `mode`: 'mute' accepts the socket and never answers a command; 'deaf' never completes the socket's handshake.
+// `mode`: 'mute' opens the page and then never answers a step (an eval); 'deaf' never completes the socket's handshake.
 const fakeChrome = (name, delay, mode = '') => {
   const p = path.join(tmp, `${name}.cjs`);
   fs.writeFileSync(p, `#!${process.execPath}
@@ -183,8 +183,9 @@ else setTimeout(() => {
         const body = Buffer.from(buf.subarray(at + 4, at + 4 + len)).map((b, i) => b ^ mask[i % 4]);
         buf = buf.subarray(at + 4 + len);
         if (op === 8) return sock.end();
-        if (op !== 1 || mode === 'mute') continue;
+        if (op !== 1) continue;
         const m = JSON.parse(body.toString());
+        if (mode === 'mute' && m.method === 'Runtime.evaluate') continue;
         const out = Buffer.from(JSON.stringify({ id: m.id, result: m.method === 'Runtime.evaluate' ? { result: { value: 2 } } : {} }));
         sock.write(Buffer.concat([Buffer.from(out.length < 126 ? [0x81, out.length] : [0x81, 126, out.length >> 8, out.length & 255]), out]));
       }
