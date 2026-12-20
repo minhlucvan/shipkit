@@ -175,17 +175,29 @@ export async function appUp({ fresh = false } = {}) {
 
 /** What the work is now: the team folder's and every repo's HEAD, plus a hash of uncommitted changes outside the
  * kit's own state. A verdict on another state is stale. */
+const OWN = ['team/ledger', 'team/bets', 'team/judge', '.kit', 'repos']; // the team folder's record, not its work
+
 export function codeState() {
   const parts = [];
   for (const n of ['.', ...repos.list().map((r) => r.name)]) {
     try {
       const head = repos.git(n, ['rev-parse', 'HEAD']);
-      const ex = n === '.' ? ['--', '.', ':(exclude)team/ledger', ':(exclude)team/bets', ':(exclude)team/judge', ':(exclude).kit', ':(exclude)repos'] : ['--', '.'];
+      const ex = n === '.' ? ['--', '.', ...OWN.map((d) => `:(exclude)${d}`)] : ['--', '.'];
       const dirty = repos.git(n, ['diff', 'HEAD', ...ex]) + repos.git(n, ['ls-files', '--others', '--exclude-standard', ...ex]);
       parts.push(`${n}@${dirty ? `${head}+${crypto.createHash('sha1').update(dirty).digest('hex').slice(0, 12)}` : head}`);
     } catch {}
   }
   return parts.join(' ');
+}
+
+/** Whether the product changed from code state `was` to now (I-20261220-80): a repo in repos/ (any kind) moved its
+ * head, changed its uncommitted changes, or appeared or went. The judge plays only what is in repos/, so the team
+ * folder never counts: not the loop log `kit commit` stages every cycle, nor a note or a design doc. */
+export function changedSince(was) {
+  if (!was) return true;
+  const parse = (s) => new Map(String(s).split(' ').filter(Boolean).map((p) => [p.slice(0, p.indexOf('@')), p.slice(p.indexOf('@') + 1)]));
+  const [a, b] = [parse(was), parse(codeState())];
+  return [...new Set([...a.keys(), ...b.keys()])].some((n) => n !== '.' && a.get(n) !== b.get(n));
 }
 
 /** The bet's whole change: the team folder and each repo since the bet's bases, for the reviewer. */

@@ -217,6 +217,7 @@ export function tasks() {
     return {
       p: 1,
       kind: ['release', 'preview'].includes(r.kind) ? 'feedback' : 'outbox',
+      ...(r.kind === 'opportunities' ? { starts: true } : {}), // opening the owner's picks starts new bets (I-80)
       what: `${r.id} ${r.status}: ${r.title}${r.note ? ` (owner: ${r.note})` : ''}${r.answer ? ` (answer: ${r.answer})` : ''}`,
       why: `the owner decided (${r.decidedBy})`,
       cmd,

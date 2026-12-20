@@ -215,7 +215,7 @@ export async function run({ dryRun = false, budget, cycles = 1 } = {}) {
   agenda.settleStuck();
   // kit run runs the make loop: another loop being stuck shows on the banner, and does not stop it
   const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
-  if (stuck) return { ran: false, halts: true, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told(), said: rung(stuck, (await import('./packs.mjs')).DIR) }) };
+  if (stuck) return { ran: false, halts: true, reason: `the team is stuck: ${stuck.why}. ${stuck.how}`, ...(dryRun ? {} : { told: await told(), said: rung(stuck, (await import('./packs.mjs')).DIR) }) };
   // before the owner's interview nothing can be researched or built: a paid cycle would only say so (I-20261220-68)
   const now = agenda.build({ loop: 'make' });
   const top = now.rows[0];

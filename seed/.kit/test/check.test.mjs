@@ -101,7 +101,7 @@ test('no stack commands is said out loud, not passed silently', async () => {
 
 test('kit test --repo R runs exactly the test command its rules declare, and nothing else (I-54)', async () => {
   const { spawnSync } = await import('node:child_process');
-  const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit/cli.mjs'), 'test', ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit/cli.mjs'), 'test', ...a], { cwd: tmp, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   const rulesFile = at('team/rules.json');
   const saved = fs.readFileSync(rulesFile, 'utf8');
   const withCommands = (commands) => fs.writeFileSync(rulesFile, JSON.stringify({ ...JSON.parse(saved), commands }));

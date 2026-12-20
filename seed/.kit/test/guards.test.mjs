@@ -18,7 +18,7 @@ const git = (...a) => execFileSync('git', a, { cwd: tmp, encoding: 'utf8' }).tri
 // the code repo "app" has its own git, in repos/app
 const gitApp = (...a) => execFileSync('git', a, { cwd: path.join(tmp, 'repos/app'), encoding: 'utf8' }).trim();
 const lib = (n) => import(path.join(SEED, '.kit', 'lib', `${n}.mjs`));
-const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
 
 before(() => {
   tmp = tempDir('kit-guard-');
@@ -149,18 +149,23 @@ test('browse --out: an absolute path is that path; a relative one is under the p
 
 // RC1 2.9.5 soak: on a busy machine Chrome took longer than the 10 s browse waited, and kit check went red for no
 // code reason. A stand-in for the Chrome binary: it opens its debugging port after `delay` ms (never, when -1) and
-// answers the DevTools protocol just enough for an `eval` step (a bare WebSocket over node:http).
-const fakeChrome = (name, delay) => {
+// answers the DevTools protocol just enough for an `eval` step (a bare WebSocket over node:http). It exits when its
+// client disconnects, as a Chrome closed by its last client would, so no call meets a previous call's Chrome.
+// `mode`: 'mute' opens the page and then never answers a step (an eval); 'deaf' never completes the socket's handshake.
+const fakeChrome = (name, delay, mode = '') => {
   const p = path.join(tmp, `${name}.cjs`);
   fs.writeFileSync(p, `#!${process.execPath}
 const http = require('http');
 const crypto = require('crypto');
 const port = Number((process.argv.find((a) => a.startsWith('--remote-debugging-port=')) || '').split('=')[1]);
 const delay = ${delay};
+const mode = ${JSON.stringify(mode)};
 if (delay < 0) setInterval(() => {}, 1000);
 else setTimeout(() => {
   const s = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify([{ type: 'page', webSocketDebuggerUrl: 'ws://127.0.0.1:' + port + '/page' }])); });
   s.on('upgrade', (q, sock) => {
+    sock.on('close', () => process.exit(0));
+    if (mode === 'deaf') return;
     const accept = crypto.createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     sock.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
     sock.on('error', () => {});
@@ -180,6 +185,7 @@ else setTimeout(() => {
         if (op === 8) return sock.end();
         if (op !== 1) continue;
         const m = JSON.parse(body.toString());
+        if (mode === 'mute' && m.method === 'Runtime.evaluate') continue;
         const out = Buffer.from(JSON.stringify({ id: m.id, result: m.method === 'Runtime.evaluate' ? { result: { value: 2 } } : {} }));
         sock.write(Buffer.concat([Buffer.from(out.length < 126 ? [0x81, out.length] : [0x81, 126, out.length >> 8, out.length & 255]), out]));
       }
@@ -190,8 +196,29 @@ else setTimeout(() => {
 `, { mode: 0o755 });
   return p;
 };
-// the ceiling is 60 s; only under the test runner KIT_CHROME_WAIT_S scales it down, so the suite does not wait a minute
-const browseWith = (chromeBin, waitS, ...steps) => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', ...steps], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: String(waitS) } });
+// the ceilings are 60 s to start and 30 s a step; only under the test runner KIT_CHROME_WAIT_S and KIT_CHROME_STEP_S
+// scale them down, so the suite does not wait a minute. The spawn's own limit means no browse can hang the suite.
+const browseWith = (chromeBin, waitS, ...steps) => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', ...steps], { cwd: tmp, encoding: 'utf8', timeout: 60000, env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: String(waitS), KIT_CHROME_STEP_S: '2' } });
+
+// I-20261220-78: once Chrome had started, a step had no limit, so a stuck browser hung kit check and the judge
+test('a Chrome that stops answering: a named state at the step limit, the browser and not the code, no retry', () => {
+  for (const [mode, step] of [['mute', 'eval 1\\+1'], ['deaf', 'connecting']]) {
+    const t0 = Date.now();
+    const r = browseWith(fakeChrome(`${mode}-chrome`, 0, mode), 4, 'eval 1+1');
+    assert.equal(r.signal, null, `${mode}: browse ended on its own, not at the spawn's limit`);
+    assert.notEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout + r.stderr, new RegExp(`Chrome stopped answering after 2 s \\(${step}\\): the machine is busy, or Chrome is stuck`), `${mode}: ${r.stdout}${r.stderr}`);
+    assert.ok(Date.now() - t0 < 15000, `${mode}: it gave up at the step limit`);
+  }
+});
+
+test('kit replay reports a Chrome that stopped answering as its own finding, a failure that is not the code', async () => {
+  const { render, browserFinding } = await lib('replay');
+  const why = 'Chrome stopped answering after 30 s (goto http://localhost:4200): the machine is busy, or Chrome is stuck';
+  assert.equal(browserFinding(Object.assign(new Error(why), { browserStuck: true })), why, 'a browser finding, as a Chrome that did not start is');
+  assert.equal(browserFinding(new Error('nothing matches #total')), '', 'a step that failed in the app is not one');
+  assert.equal(render({ ok: false, browser: why, results: [] }), `FAIL browser: ${why}. Not a failure of the app or a journey: nothing was played.`);
+});
 
 test('a slow Chrome: browse waits for it, says so once while waiting, and reports how long it took', () => {
   const r = browseWith(fakeChrome('slow-chrome', 1500), 4, 'eval 1+1');
@@ -213,10 +240,12 @@ test('a Chrome that never opens its port: a named state, the browser and not the
 test('two browse calls reuse one profile folder in the project and leave nothing in TMPDIR', () => {
   const empty = tempDir('kit-browse-tmp-');
   const chromeBin = fakeChrome('reuse-chrome', 0);
-  const call = () => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', 'eval 1+1'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: '4', TMPDIR: empty } });
+  // the fake exits when browse disconnects, browse takes a free port, a step waits 2 s at most, and the spawn 60 s
+  const call = () => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', 'eval 1+1'], { cwd: tmp, encoding: 'utf8', timeout: 60000, env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: '4', KIT_CHROME_STEP_S: '2', TMPDIR: empty } });
   const state = path.join(tmp, '.kit/state');
   for (const n of [1, 2]) {
     const r = call();
+    assert.equal(r.signal, null, `call ${n} ended on its own`);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(path.join(state, 'browser')), `call ${n}: the profile is kept`);
     assert.deepEqual(fs.readdirSync(state).filter((f) => /browser/.test(f)), ['browser'], `call ${n}: one profile folder`);
@@ -232,7 +261,7 @@ test('kit replay reports a browser that did not start as its own finding, a fail
 
 test('the guard hook audits every call and refuses writes into kit state, failing closed', () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
-  const run = (input, env = {}) => spawnSync('node', [hook], { input, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', ...env } });
+  const run = (input, env = {}) => spawnSync('node', [hook], { input, encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', ...env } });
   const call = (tool_name, tool_input) => JSON.stringify({ tool_name, tool_input });
   assert.equal(run(call('Write', { file_path: 'team/ledger/cost.jsonl' })).status, 2);
   assert.equal(run(call('Bash', { command: 'printf x >> team/bets/bets.jsonl' })).status, 2);
@@ -297,7 +326,7 @@ test('an idea that becomes a bet leaves the inbox; the team commit carries the k
 
 test("the owner's keys reach a tool, never an agent", async () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
-  const run = (tool_name, tool_input) => spawnSync('node', [hook], { input: JSON.stringify({ tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp } }).status;
+  const run = (tool_name, tool_input) => spawnSync('node', [hook], { input: JSON.stringify({ tool_name, tool_input }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp } }).status;
   assert.equal(run('Read', { file_path: path.join(tmp, '.env') }), 2);
   assert.equal(run('Write', { file_path: '.env' }), 2);
   assert.equal(run('Bash', { command: 'cat .env | head' }), 2);
@@ -312,7 +341,7 @@ test("the owner's keys reach a tool, never an agent", async () => {
   const cfgPath = path.join(tmp, 'team/config.json');
   const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, tools: { peek: { env: ['SECRET_TOKEN'] } } }));
-  const out = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'tool', 'peek'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, SECRET_TOKEN: '' } });
+  const out = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'tool', 'peek'], { cwd: tmp, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp, SECRET_TOKEN: '' } });
   assert.equal(out.stdout, 'yes');
   fs.writeFileSync(cfgPath, JSON.stringify(cfg));
   fs.rmSync(path.join(tmp, 'team/tools/peek.mjs'));
@@ -322,9 +351,9 @@ test('a paid tool gets only the keys the owner granted, and stops at its cap', a
   const cfgPath = path.join(tmp, 'team/config.json');
   const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   put('.env', 'PAID_KEY=k1\nOTHER_KEY=k2\n');
-  put('team/tools/paid.mjs', "// spends a dollar\nimport { execFileSync } from 'node:child_process';\nprocess.stdout.write(`${process.env.PAID_KEY || '-'} ${process.env.OTHER_KEY || '-'} ${process.env.KIT_TOOL_LEFT_USD || '-'}`);\nexecFileSync(process.execPath, [process.env.KIT_CLI, 'cost', 'log', '--usd', '1', '--model', 'paid/x']);\n");
+  put('team/tools/paid.mjs', "// spends a dollar\nimport { execFileSync } from 'node:child_process';\nprocess.stdout.write(`${process.env.PAID_KEY || '-'} ${process.env.OTHER_KEY || '-'} ${process.env.KIT_TOOL_LEFT_USD || '-'}`);\nexecFileSync(process.execPath, [process.env.KIT_CLI, 'cost', 'log', '--usd', '1', '--model', 'paid/x'], { timeout: 120000 });\n");
   const cli = path.join(SEED, '.kit', 'cli.mjs');
-  const run = () => spawnSync('node', [cli, 'tool', 'paid'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_CLI: cli } });
+  const run = () => spawnSync('node', [cli, 'tool', 'paid'], { cwd: tmp, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp, KIT_CLI: cli } });
   assert.equal(run().stdout, '- - -', 'no grant, no keys');
   fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, tools: { paid: { env: ['PAID_KEY'], capUsd: 2 } } }));
   assert.equal(run().stdout, 'k1 - 1', 'only the granted key; $1 left after the first run');
@@ -426,7 +455,7 @@ test('each product writes its own quality gate; the player scores its dimensions
 
 test('under /lead the play session is a player: it cannot read the code, the design or git; each loop sees its own rows', async () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
-  const call = (session, tool_name, tool_input) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp } }).status;
+  const call = (session, tool_name, tool_input) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name, tool_input }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp } }).status;
   assert.equal(call('P', 'Read', { file_path: path.join(tmp, 'repos/app/app/README.md') }), 0, 'no role yet');
   assert.equal(call('P', 'Bash', { command: './kit role play' }), 0);
   assert.equal(call('P', 'Read', { file_path: path.join(tmp, 'repos/app/app/README.md') }), 2);
@@ -457,7 +486,7 @@ test('under /lead the play session is a player: it cannot read the code, the des
 // relay the owner's words; the owner's own session (/ask, no loop role) does
 test('only the owner\'s own session relays the owner\'s words: make, play, lead, workers and cycles are refused --via-chat and --quote', () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
-  const call = (session, command, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  const call = (session, command, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
   const relay = [
     './kit inbox add "make the totals bigger on phones" --kind feedback --source ask --via-chat --quote "make the totals bigger on phones" --relay ask',
     './kit outbox approve R-20261220-01 --via-chat --quote "yes, go with the team pick" --relay ask',
@@ -480,23 +509,40 @@ test('only the owner\'s own session relays the owner\'s words: make, play, lead,
 // the lead's call on I-74: a session that never ran ./kit role is the least trusted; ask is explicit
 test('a session that never ran ./kit role is refused --via-chat and --quote; one that ran ./kit role ask relays', () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
-  const call = (session, command) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
+  const call = (session, command) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
   const cmd = './kit inbox add "make the totals bigger on phones" --kind feedback --source ask --via-chat --quote "make the totals bigger on phones" --relay ask';
   for (const c of [cmd, './kit outbox answer R-20261220-01 "A" --quote "go with A for the colours"']) {
     const r = call('S-none', c);
     assert.equal(r.status, 2, c);
     assert.match(r.stderr, /only the owner's own session \(\/ask\) can relay the owner's words: --via-chat and --quote are refused in a session that has not run \.\/kit role ask/);
   }
-  const role = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'role', 'ask'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const role = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'role', 'ask'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   assert.equal(role.status, 0, role.stderr);
   assert.match(role.stdout, /^this session is ask: /);
   assert.equal(call('S-asks', './kit role ask').status, 0);
   assert.equal(call('S-asks', cmd).status, 0, 'a registered ask session relays');
 });
 
+// I-20261220-79: a raised budget in team/config.json ends a budget-caused stuck episode as the owner's word, because no
+// agent can write that file: the guard refuses it in any session, and a cycle's driver has no Edit on it
+test('no agent can change team/config.json: the guard refuses a write, an edit and a shell write; a cycle has no Edit on it', async () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (tool_name, tool_input, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: 'C-1', tool_name, tool_input }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  const cfg = path.join(tmp, 'team/config.json');
+  for (const env of [{}, { KIT_RUN: '1' }]) {
+    for (const [tool, input] of [['Write', { file_path: cfg, content: '{"budget":{"perDayUsd":500}}' }], ['Edit', { file_path: cfg, old_string: '5', new_string: '500' }], ['Bash', { command: 'echo \'{"budget":{"perDayUsd":500}}\' > team/config.json' }], ['Bash', { command: 'sed -i "" s/5/500/ team/config.json' }]]) {
+      const r = call(tool, input, env);
+      assert.equal(r.status, 2, `${tool} ${JSON.stringify(input)} ${JSON.stringify(env)}`);
+      assert.match(r.stderr, /refused by the kit guard: .*(team\/config\.json|kit's state)/);
+    }
+  }
+  const { config } = await lib('store');
+  assert.ok(config().agent.disallowedTools.includes('Edit(/team/config.json)'), 'a kit run cycle has no Edit on the config, whatever the project adds');
+});
+
 test('a make, play or lead session cannot make itself ask, nor can a cycle; nobody edits the roles file', () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
-  const call = (session, tool_name, tool_input, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  const call = (session, tool_name, tool_input, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name, tool_input }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
   for (const role of ['make', 'play', 'lead']) {
     assert.equal(call(`T-${role}`, 'Bash', { command: `./kit role ${role}` }).status, 0);
     const r = call(`T-${role}`, 'Bash', { command: './kit role ask' });

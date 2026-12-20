@@ -11,6 +11,9 @@ import { file } from './store.mjs';
 
 export const ACCEPTED = path.join('product', 'journeys', 'accepted');
 
+/** A failure of the browser, not of the app (I-63, I-78): Chrome did not start, or stopped answering. '' otherwise. */
+export const browserFinding = (e) => (e?.browserStart || e?.browserStuck ? e.message : '');
+
 export function scripts() {
   const d = file(ACCEPTED);
   return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.steps')).sort().map((f) => path.join(ACCEPTED, f)) : [];
@@ -30,8 +33,8 @@ export async function replay({ only = [] } = {}) {
       try {
         r = await browser.browse(steps);
       } catch (e) {
-        // the browser did not start: its own finding, still a failure, and no journey was played (no retry)
-        if (e.browserStart) return { ok: false, browser: e.message, results };
+        // the browser did not start or stopped answering: its own finding, still a failure (no retry)
+        if (browserFinding(e)) return { ok: false, browser: browserFinding(e), results };
         throw e;
       }
       results.push({ file: f, ok: r.errors.length === 0, errors: r.errors });

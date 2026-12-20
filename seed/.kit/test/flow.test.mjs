@@ -231,13 +231,13 @@ if (!prompt.includes('./kit judge record ' + bet + ' --kind product')) { console
 const fs = await import('node:fs');
 fs.mkdirSync('team/judge/' + bet, { recursive: true });
 fs.writeFileSync('team/judge/' + bet + '/notes.md', 'played it headless');
-const r = spawnSync('node', [${JSON.stringify(cli)}, 'judge', 'record', bet, '--kind', 'product', '--verdict', 'pass', '--scores', 'task=9,feel=9,look=9,clarity=9,delight=9,robustness=9', '--evidence', 'team/judge/' + bet + '/', '--notes', 'played every example headless'], { encoding: 'utf8' });
+const r = spawnSync('node', [${JSON.stringify(cli)}, 'judge', 'record', bet, '--kind', 'product', '--verdict', 'pass', '--scores', 'task=9,feel=9,look=9,clarity=9,delight=9,robustness=9', '--evidence', 'team/judge/' + bet + '/', '--notes', 'played every example headless'], { encoding: 'utf8', timeout: 120000 });
 process.stdout.write(r.stdout + r.stderr);
 process.exit(r.status);`);
   const cfgFile = path.join(tmp, 'team', 'config.json');
   const cfg = fs.readFileSync(cfgFile, 'utf8');
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(cfg), judge: { name: 'command', cmd: 'node', args: [path.join(tmp, 'fake-cli-judge.mjs')], perRunUsd: 1 } }));
-  const kit = (...a) => spawnSync('node', [cli, ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_RUN: '1' } });
+  const kit = (...a) => spawnSync('node', [cli, ...a], { cwd: tmp, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp, KIT_RUN: '1' } });
   try {
     // under kit run: the open-session way is refused, with the way that works
     const s = kit('judge', 'start', b.id, '--kind', 'product');

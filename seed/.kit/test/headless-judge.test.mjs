@@ -13,9 +13,11 @@ import { tempDir } from './tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 const SCORES = 'task=9,feel=9,look=9,clarity=9,delight=9,robustness=9';
+const LOW = 'task=6,feel=5,look=6,clarity=6,delight=5,robustness=6'; // the 2.9.9 bench's first round (I-20261220-80)
 
 // the reviewer and the judge: a command agent that records through the CLI, as a headless judge does.
-// FAKE_JUDGE=fail-exit ends without a verdict and exits 1; FAKE_SLEEP_MS plays a long round first.
+// FAKE_JUDGE=fail-exit ends without a verdict and exits 1; FAKE_JUDGE=fail-low records a product fail below the bar;
+// FAKE_REVIEW=fail records a code fail; FAKE_SLEEP_MS plays a long round first.
 const FAKE = `import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 const prompt = process.argv.at(-1);
@@ -23,9 +25,10 @@ const bet = prompt.match(/bet (B-\\d{8}-\\d{2})/)[1];
 const kind = prompt.includes('code reviewer') ? 'code' : 'product';
 if (kind === 'product' && process.env.FAKE_SLEEP_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLEEP_MS)));
 if (kind === 'product' && process.env.FAKE_JUDGE === 'fail-exit') { console.log('Chrome would not start; no verdict'); process.exit(1); }
-const extra = kind === 'product' ? ['--scores', '${SCORES}', '--evidence', 'team/judge/' + bet + '/'] : [];
+const low = (kind === 'product' && process.env.FAKE_JUDGE === 'fail-low') || (kind === 'code' && process.env.FAKE_REVIEW === 'fail');
+const extra = kind === 'product' ? ['--scores', low ? '${LOW}' : '${SCORES}', '--evidence', 'team/judge/' + bet + '/'] : [];
 if (kind === 'product') { fs.mkdirSync('team/judge/' + bet, { recursive: true }); fs.writeFileSync('team/judge/' + bet + '/notes.md', 'played every example'); }
-const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'judge', 'record', bet, '--kind', kind, '--verdict', 'pass', '--notes', kind + ': checked every example', ...extra], { encoding: 'utf8' });
+const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'judge', 'record', bet, '--kind', kind, '--verdict', low ? 'fail' : 'pass', '--notes', kind + ': checked every example', ...extra], { encoding: 'utf8', timeout: 120000 });
 process.stdout.write(r.stdout + r.stderr);
 process.exit(r.status);
 `;
@@ -48,7 +51,7 @@ function reviewedProject() {
   put('product/vision.md', '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
   put('product/quality.md', QUALITY);
   put('product/journeys/split.md', '# Split\nGiven four friends and a bill of $83.10\nWhen they split it\nThen each sees an exact share in cents\n');
-  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { cwd: dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   execFileSync('git', ['init', '-q'], { cwd: dir });
   kit('commit', '-m', 'the project');
   const id = kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S', '--journey', 'split').match(/B-\d{8}-\d{2}/)[0];
@@ -63,7 +66,7 @@ function reviewedProject() {
   return { dir, kit, id };
 }
 
-const kitRun = (dir, args = [], env = {}) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir, ...env } });
+const kitRun = (dir, args = [], env = {}) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir, ...env } });
 const verdicts = (dir, kind) => (fs.existsSync(path.join(dir, 'team/ledger/verdicts.jsonl')) ? fs.readFileSync(path.join(dir, 'team/ledger/verdicts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((v) => v.type === 'verdict' && v.kind === kind) : []);
 
 test('(i) kit run judges a reviewed bet itself: the product verdict is recorded and no cycle starts; the next kit run starts a cycle', () => {
@@ -134,7 +137,7 @@ test('(iv) kit run --dry-run says it would judge, and judges nothing', () => {
 
 test('(v) a cycle still runs with Bash(./kit judge record *) disallowed, and its agenda row is a wait while kit run judges', () => {
   const { dir, id } = reviewedProject();
-  const row = JSON.parse(execFileSync(process.execPath, [CLI, 'agenda', '--loop', 'make', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir, KIT_RUN: '1' } })).rows[0];
+  const row = JSON.parse(execFileSync(process.execPath, [CLI, 'agenda', '--loop', 'make', '--json'], { cwd: dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir, KIT_RUN: '1' } })).rows[0];
   assert.equal(row.cmd, 'log the cycle as quiet: kit run judges it before the next cycle', 'inside a cycle: a wait, which stuck skips');
   assert.equal(row.judge, id);
   // a project on the default (claude) driver: the cycle's command, as dry-run prints it without starting it
@@ -145,4 +148,123 @@ test('(v) a cycle still runs with Bash(./kit judge record *) disallowed, and its
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const denied = r.stdout.match(/"--disallowedTools" "([^"]*)"/)?.[1] || '';
   assert.ok(denied.split(',').includes('Bash(./kit judge record *)'), r.stdout);
+});
+
+// I-20261220-80: a 2.9.9 bench failed B-01's first round (task 6, feel 5 … bar 8); four cycles fixed the findings and
+// committed, but the untagged "plays below the bar" row stayed on top of make, so kit run never judged the rework,
+// and the cycles drifted to an opportunities pack and a new bet.
+/** A reviewed bet, its product in repos/app, whose first product round kit run judged as a fail below the bar.
+ * `rework(n)` commits a change in repos/app (what the judge plays); `review(verdict)` runs the code reviewer. */
+function failedOnce() {
+  const p = reviewedProject();
+  p.kit('repo', 'new', 'app', '--kind', 'doc');
+  p.kit('commit', '-m', 'the app repo');
+  const r = kitRun(p.dir, [], { FAKE_JUDGE: 'fail-low' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, new RegExp(`^judged ${p.id} in its own process \\(product: fail\\)`, 'm'));
+  assert.ok(!fs.existsSync(path.join(p.dir, 'ran')));
+  const rework = (n) => {
+    fs.writeFileSync(path.join(p.dir, 'repos/app/split.md'), `# Split\n\nThe player's findings, fixed (${n}).\n`);
+    p.kit('commit', '-m', `rework ${n}: the player's findings`);
+  };
+  const review = (verdict = 'pass') => {
+    const v = spawnSync(process.execPath, [CLI, 'judge', 'run', p.id, '--kind', 'code'], { cwd: p.dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir, FAKE_REVIEW: verdict } });
+    assert.match(v.stdout, new RegExp(`^code: ${verdict}$`, 'm'), v.stdout + v.stderr);
+  };
+  const top = () => JSON.parse(p.kit('agenda', '--loop', 'make', '--json')).rows[0];
+  return { ...p, rework, review, top };
+}
+
+// review 6be3d5d33d966c99: the judge plays only what is in repos/, so only a change there is a rework
+test('after a failed round, a cycle that commits only a team note (a vault note) does not trigger a re-judge', () => {
+  const { dir, kit, top } = failedOnce();
+  kit('kb', 'new', 'decision', 'Split rounds down to the cent', '--source', 'team/judge/');
+  kit('commit', '-m', 'a note on rounding');
+  assert.equal(top().kind, 'quality');
+  assert.equal(top().judge, undefined, JSON.stringify(top()));
+  assert.doesNotMatch(top().what, /reworked/);
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
+  assert.equal(verdicts(dir, 'product').length, 1, 'one product verdict');
+});
+
+test('a code fail on the rework: make\'s row is the fix, not another review; after a fix commit in the repo, the review returns', () => {
+  const { id, rework, review, top } = failedOnce();
+  rework(1);
+  review('fail');
+  assert.equal(top().judge, undefined);
+  assert.equal(top().cmd, `/build ${id}: fix what the reviewer listed (./kit judge list ${id}), commit, then ./kit judge run ${id} --kind code`);
+  rework(2);
+  assert.equal(top().cmd, `./kit judge run ${id} --kind code (the reviewer reads the rework; then kit run plays it)`);
+  review('pass');
+  assert.equal(top().judge, id);
+});
+
+// review 4f4b493662d9c3cc: the team folder's head is in the code state, and `kit commit` stages the loop log, so every
+// cycle ending in a commit looked like a rework and kit run paid for a product round on an unchanged product
+test('after a failed round, a commit of only the loop log is no rework: the row stays untagged and kit run starts a cycle', () => {
+  const { dir, kit, top } = failedOnce();
+  kit('loop', 'log', '--note', 'read the player\'s findings', '--done', 'quiet');
+  kit('commit', '-m', 'the loop log');
+  assert.equal(top().kind, 'quality');
+  assert.equal(top().judge, undefined, `no rework, no round: ${JSON.stringify(top())}`);
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
+  assert.equal(verdicts(dir, 'product').length, 1, 'no second product round');
+});
+
+test('a rework commit with no code pass on it: make\'s row is the code review, not a product round', () => {
+  const { dir, id, rework, top } = failedOnce();
+  rework(1);
+  const row = top();
+  assert.equal(row.judge, undefined, JSON.stringify(row));
+  assert.match(row.what, new RegExp(`^${id} plays below the bar: .*\\(bar 8\\); reworked since that round: the code review first$`));
+  assert.equal(row.cmd, `./kit judge run ${id} --kind code (the reviewer reads the rework; then kit run plays it)`);
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started, to run the code review');
+  assert.equal(verdicts(dir, 'product').length, 1);
+});
+
+test('a failed round, a rework commit and a code pass on it: kit run judges round 2 on the reworked build and records it, no cycle', () => {
+  const { dir, kit, id, rework, top } = failedOnce();
+  rework(1);
+  kit('judge', 'run', id, '--kind', 'code');
+  assert.equal(top().judge, id, `the reworked, reviewed build is judged next: ${JSON.stringify(top())}`);
+  assert.match(top().what, /; reworked since that round: play it again$/);
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, new RegExp(`^judged ${id} in its own process \\(product: pass\\)`, 'm'));
+  assert.deepEqual(verdicts(dir, 'product').map((v) => v.verdict), ['fail', 'pass'], 'round 2 recorded');
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')), 'the run that judged started no cycle');
+});
+
+test('a failed round on an unchanged build: kit run starts a cycle to rework it, not a judge round', () => {
+  const { dir, id, top } = failedOnce();
+  assert.equal(top().kind, 'quality');
+  assert.equal(top().judge, undefined, 'the same build is not played again');
+  assert.match(top().what, new RegExp(`^${id} plays below the bar: task 6, feel 5, look 6, clarity 6, delight 5, robustness 6 \\(bar 8\\)`));
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
+  assert.equal(verdicts(dir, 'product').length, 1, 'no second round');
+});
+
+test('below the bar with the rework done: no new bet, opportunities pack or weekly pass on the agenda until it is judged', () => {
+  const { kit, id, rework, top } = failedOnce();
+  const other = kit('bet', 'new', 'Tip calculator', '--problem', 'tipping is guesswork', '--size', 'S').match(/B-\d{8}-\d{2}/)[0];
+  kit('loop', 'log', '--note', 'fixed the first two findings', '--done', 'build');
+  const rows = () => JSON.parse(kit('agenda', '--loop', 'make', '--json')).rows;
+  const starts = (r) => ['propose', 'weekly'].includes(r.kind) || r.what.startsWith(`${other} `);
+  // on the failed build the rework is make's work, and the rest of the agenda shows as before
+  assert.equal(top().judge, undefined);
+  assert.deepEqual(rows().filter(starts).map((r) => r.kind).sort(), ['bet', 'propose', 'weekly']);
+  rework(1);
+  assert.match(top().what, new RegExp(`^${id} plays below the bar: .*reworked since that round`));
+  assert.deepEqual(rows().filter(starts), [], 'finish one before starting the next');
+  kit('judge', 'run', id, '--kind', 'code');
+  assert.equal(top().judge, id);
+  assert.deepEqual(rows().filter(starts), [], 'nor while its round waits');
 });

@@ -50,8 +50,10 @@ export function since(days) {
   return costRows().filter((r) => r.day >= from);
 }
 
-export function spentToday() {
-  const d = localDate();
+export const spentToday = () => spentOn(localDate());
+
+/** What the agents spent on local day `d`. */
+export function spentOn(d) {
   return costRows()
     .filter((r) => r.day === d && r.who === 'agent')
     .reduce((s, r) => s + (r.usd || 0), 0);
@@ -99,7 +101,11 @@ export function logCycle({ note, done = [], next = '', loop = 'make', top, mark,
  * word arrives after it (an inbox entry with the owner's quote, or a decision the owner made: never a source label or
  * an agent closing an item), or when the stuck row has left `rows`, that loop's agenda now (`kit run` and the brief
  * pass it with `loop`, agenda.settleStuck): the cause was fixed. Another row outranking it (an agent's inbox entry) is not. Ended episodes are remembered per
- * loop, so everyone sees the end. */
+ * loop, so everyone sees the end. An episode whose cause was a budget stop (both ticks claim one, budgetStop, and
+ * the day of each spent at least windDownPct of the day budget its mark recorded, cost booked after it included) also
+ * ends when the owner raises the day budget in team/config.json above its figure at the episode's start and above
+ * today's spend (I-20261220-79): that is the owner's word, as no agent can write the file (the guard refuses it, and
+ * a cycle has no Edit on it). A raise ends no other episode. */
 export function stuck({ loop: only, rows } = {}) {
   const idle = (c) => c.moved !== true && (c.done || []).every((d) => ['quiet', 'stopped'].includes(d));
   const work = (c) => c.top && c.top.p <= 2 && !c.top.waits && !['budget', 'protected', 'winddown', 'quiet'].includes(c.top.kind);
@@ -118,16 +124,29 @@ export function stuck({ loop: only, rows } = {}) {
     const said =
       readLog('team/bets/inbox.jsonl').some((r) => r.ownerQuote && owner(r.by) && r.ts >= since) ||
       readLog('team/bets/outbox.jsonl').some((r) => r.decided && owner(r.decidedBy) && r.decided >= since);
-    if (said || (only && rows && !rows.some((r) => r.what === b.top.what))) {
+    // the notes' claim, confirmed by the data: the day of each tick spent at or near its budget (review 4f4b493662d9c3cc)
+    const pct = config().budget.windDownPct ?? 0.8;
+    const spentNear = (c) => Number.isFinite(c.mark?.budget) && Math.max(c.mark.spent || 0, spentOn(c.day)) >= pct * c.mark.budget;
+    const budget = budgetStop(a) && budgetStop(b) && spentNear(a) && spentNear(b);
+    const day = Number(config().budget.perDayUsd);
+    const raised = budget && Number.isFinite(a.mark?.budget) && day > a.mark.budget && day > spentToday();
+    if (said || raised || (only && rows && !rows.some((r) => r.what === b.top.what))) {
       ended = { ...ended, [loop]: since };
       fs.mkdirSync(path.dirname(file(STUCK)), { recursive: true });
       fs.writeFileSync(file(STUCK), JSON.stringify({ ended }));
       continue;
     }
-    return { loop, what: b.top.what, note: b.note, since };
+    return { loop, what: b.top.what, note: b.note, since, budget };
   }
   return null;
 }
+
+// only a claim that the budget stopped the work: spent, a wind-down for budget, the next day for budget, never a cost
+// note ("spent $3 of $45 estimated", "daily budget $5")
+const BUDGET_STOP = /\bbudget (is |was )?(spent|exhausted|used up)\b|\bstopped for (the )?budget\b|\b(wound|wind(ing)?) ?down\b.{0,40}\bbudget\b|\bbudget\b.{0,40}\b(wound|wind(ing)?) ?down\b|\bnext day\b.{0,60}\bbudget\b|\bbudget\b.{0,60}\bnext day\b/i;
+
+/** Whether a tick's note or next claims a budget stop (I-75, I-79). */
+export const budgetStop = (c) => BUDGET_STOP.test(`${c?.note || ''} ${c?.next || ''}`);
 
 /** Each loop's last tick and how long ago, so the lead sees a loop that went quiet. */
 export function status() {

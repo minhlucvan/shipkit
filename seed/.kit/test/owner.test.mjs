@@ -18,7 +18,7 @@ const git = (...a) => execFileSync('git', a, { cwd: tmp, encoding: 'utf8' }).tri
 // the code repo "app" has its own git, in repos/app
 const gitApp = (...a) => execFileSync('git', a, { cwd: path.join(tmp, 'repos/app'), encoding: 'utf8' }).trim();
 const lib = (n) => import(path.join(SEED, '.kit', 'lib', `${n}.mjs`));
-const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
 
 before(() => {
   tmp = tempDir('kit-guard-');
@@ -245,7 +245,7 @@ test('a quote shorter than a sentence (3 words, 12 characters) is refused, even 
 // the lead's call on I-74: a short reply ("go", "yes") stands only as the latest message of the ask session relaying it
 function relayFrom(session, command) {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
-  const call = (c) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command: c } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
+  const call = (c) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command: c } }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
   assert.equal(call('./kit role ask').status, 0);
   const g = call(command);
   assert.equal(g.status, 0, g.stderr);

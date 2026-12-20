@@ -374,7 +374,7 @@ export function tasks() {
     rows.push({ p: 2, kind: 'bet', what: `${b.id} ${b.stage}: ${b.title}`, why: 'finish the bet in progress before starting another', cmd: b.stage === 'reviewed' ? howToJudge(b.id) : `${step[b.stage]} ${b.id}` });
   }
   const next = active.find((b) => !IN_PROGRESS.includes(b.stage));
-  if (next) rows.push({ p: 2, kind: 'bet', what: `${next.id} ${next.stage}: ${next.title} (${next.size || 'M'}, score ${next.score ?? 'not scored'})`, why: 'the highest-ranked bet not yet in progress', cmd: next.size === 'S' && next.stage !== 'designed' ? `score it, set --journey --ui --done-when, advance it, then /build ${next.id}` : `${step[next.stage]} ${next.id}` });
+  if (next) rows.push({ p: 2, kind: 'bet', starts: true, what: `${next.id} ${next.stage}: ${next.title} (${next.size || 'M'}, score ${next.score ?? 'not scored'})`, why: 'the highest-ranked bet not yet in progress', cmd: next.size === 'S' && next.stage !== 'designed' ? `score it, set --journey --ui --done-when, advance it, then /build ${next.id}` : `${step[next.stage]} ${next.id}` });
   // after launch: the owner is asked only when a feature missed its number
   const asked = new Set(outbox.all().filter((r) => r.title.startsWith('After launch:')).map((r) => r.bet));
   for (const o of outcomes().filter((x) => !x.hit && !asked.has(x.bet))) {

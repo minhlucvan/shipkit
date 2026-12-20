@@ -133,7 +133,7 @@ describe('run', () => {
     // a belt as well as the braces: no claude on this PATH, so even a broken refusal cannot spend
     const empty = tempDir('kit-nopath-');
     const cli = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'cli.mjs');
-    const r = spawnSync(process.execPath, [cli, 'run'], { cwd: root, encoding: 'utf8', env: { ...process.env, KIT_ROOT: root, PATH: empty } });
+    const r = spawnSync(process.execPath, [cli, 'run'], { cwd: root, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: root, PATH: empty } });
     assert.notEqual(r.status, 0);
     assert.match(r.stderr + r.stdout, /refused a real model run \(claude\) under the test runner/);
     assert.ok(!fs.existsSync(path.join(root, 'team/ledger/cost.jsonl')), 'nothing billed');
