@@ -1111,7 +1111,9 @@ test('a bet at designed: two cycles that each commit its design doc are not stuc
   assert.doesNotMatch(kit('brief'), stuckOnDesigned);
 });
 
-test('a bet at designed: two cycles that each change its design doc and research doc, the commit at the end, are not stuck', async () => {
+// review 66ce96be50ff072b: a commit is the movement, not the working copy: a cycle that flips a byte of its own doc
+// each tick leaves nothing to review, and goes stuck
+test('a bet at designed: uncommitted edits to the bet\'s own docs across two ticks still go stuck', async () => {
   const { dir, kit, id } = await designedBet();
   for (const d of ['design', 'research']) fs.mkdirSync(path.join(dir, `team/${d}`), { recursive: true });
   kit('loop', 'log', '--note', 'Read the journey.', '--done', 'quiet');
@@ -1119,8 +1121,7 @@ test('a bet at designed: two cycles that each change its design doc and research
     fs.writeFileSync(path.join(dir, `team/${d}/${id}.md`), `# Split a bill\n\nPart ${n}: each share rounds down; the cents left go to the first payers.\n`);
     kit('loop', 'log', '--note', `Wrote part ${n} of the ${d} doc.`, '--done', 'quiet');
   }
-  kit('commit', '-m', `${id}: the design and research docs`);
-  assert.doesNotMatch(kit('brief'), stuckOnDesigned);
+  assert.match(kit('brief'), stuckOnDesigned);
 });
 
 test('a bet at designed: two cycles that change another bet\'s design doc still go stuck', async () => {
