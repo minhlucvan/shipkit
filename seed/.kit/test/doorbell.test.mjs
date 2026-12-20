@@ -503,3 +503,32 @@ test('kit loop log records the agenda top the cycle ended on', async () => {
   assert.equal(ledger.recent(1)[0].top?.what, top.what);
 });
 
+
+// I-20261220-46 (a): a driver that cannot start is a failed run, told like one.
+test('a driver that cannot start (spawn ENOENT) is a failed run: it rings "Headless runs stopped" and shows #banner', async () => {
+  const run = await import('../lib/run.mjs');
+  const brief = await import('../lib/brief.mjs');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: path.join(tmp, '.fake/not-installed') } }));
+  const r = await run.run();
+  assert.equal(r.ok, false);
+  assert.match(r.told[0], /^Headless runs stopped: not-installed failed: could not start .*not-installed: spawn .*not-installed ENOENT\. Look at the last run's output, then start headless runs again\.$/);
+  assert.match(r.told[1], /\(lands on #banner\)$/);
+  assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /<b>Headless runs have stopped:<\/b> not-installed failed: could not start/);
+  assert.match(brief.render(brief.build()), /Loop is stopped: not-installed failed: could not start/);
+});
+
+// I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
+test('a stop after a recovery rings again: fail, a run that works, fail', async () => {
+  const run = await import('../lib/run.mjs');
+  const agent = (body, exit) => {
+    put('.fake/again.mjs', `process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/again.mjs')] } }));
+  };
+  agent('API Error: 402 Insufficient Balance\n', 1);
+  assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/);
+  assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
+  agent('done\n', 0);
+  assert.ok((await run.run()).ok);
+  agent('API Error: 402 Insufficient Balance\n', 1);
+  assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/, 'a new stop after a recovery rings again');
+});
