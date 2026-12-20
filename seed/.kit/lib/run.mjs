@@ -196,6 +196,11 @@ export async function run({ dryRun = false, budget, cycles = 1 } = {}) {
   if (top?.judge) return dryRun ? { ran: false, reason: `dry run: would judge ${top.judge} first (kit judge run ${top.judge} --kind product, in its own process), and start no cycle` } : judgeFirst(top.judge, c);
   const plan = cycles > 1 ? `dry run: up to ${cycles} cycles; the first would work "${top?.what || 'an empty agenda'}", and each later one the agenda's top row when it starts` : 'dry run';
   if (dryRun) return { ran: false, reason: plan, ...command(c.agent, prompt, b.run.toFixed(2)), cycleBudget: b.run };
+  // a failed run's stop holds: no new paid cycle on the same driver until it clears (I-20261220-87). It clears as
+  // before: a cycle logged in an open session (then a run that works), another driver in the config, or a judge
+  // round that records (above). A driver that could not start cost nothing, so kit run tries it again
+  const failed = stops().find((x) => x.key?.startsWith('failed:') && x.halts && !/ (is not on PATH|was not found)$/.test(x.why));
+  if (failed) return { ran: false, halts: true, reason: `headless runs are stopped: ${failed.why}. ${failed.how} The stop clears when a cycle is logged in an open session (/cycle), or team/config.json names another driver: kit run starts no cycle until then.`, told: await told() };
   const before = ledger.cycles().length;
   let r;
   try {
