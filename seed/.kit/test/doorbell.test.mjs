@@ -339,10 +339,9 @@ test('a run that fails stops the loop: it rings once, shows at #banner with what
   assert.doesNotMatch(text, /Loop is on/);
   assert.deepEqual((await run.run()).told, [], 'the same failure rings once');
   agent('done\n', 0);
-  // I-87: while the stop holds kit run starts no cycle; a cycle logged in an open session lifts the hold
+  // I-87: while the stop holds plain kit run starts no cycle; the owner who topped up retries
   assert.match((await run.run()).reason, /^headless runs are stopped: /);
-  (await import('../lib/ledger.mjs')).logCycle({ note: 'topped up the account; checked by hand', done: ['build'] });
-  assert.ok((await run.run()).ok);
+  assert.ok((await run.run({ retry: true })).ok);
   assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works on the same driver clears the stop');
 });
 
@@ -560,9 +559,7 @@ test('a stop after a recovery rings again: fail, a run that works, fail', async 
   assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/);
   assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
   agent('done\n', 0);
-  // I-87: a cycle logged in an open session lifts the hold, then a run that works recovers
-  (await import('../lib/ledger.mjs')).logCycle({ note: 'topped up the account; checked by hand', done: ['build'] });
-  assert.ok((await run.run()).ok);
+  assert.ok((await run.run({ retry: true })).ok, 'the owner retries (I-87): a run that works recovers');
   agent('API Error: 402 Insufficient Balance\n', 1);
   assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/, 'a new stop after a recovery rings again');
 });
@@ -1189,7 +1186,49 @@ test('a failing driver: three kit run calls run exactly one cycle; the second an
   for (const n of [2, 3]) {
     const r = kitRun();
     assert.notEqual(r.status, 0, `call ${n}`);
-    assert.match(r.stdout, /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\. The stop clears when a cycle is logged in an open session \(\/cycle\), or team\/config\.json names another driver: kit run starts no cycle until then\.$/m, `call ${n}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, REFUSED, `call ${n}: ${r.stdout}${r.stderr}`);
     assert.equal(fs.readFileSync(runs, 'utf8').length, 1, `call ${n} ran no cycle`);
   }
+});
+
+// I-87, the lead's decision: an owner who topped up resumes with ./kit run --retry; cron's plain kit run keeps refusing
+const REFUSED = /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then run \.\/kit run --retry \(or log a cycle in an open session, or name another driver in team\/config\.json\)\.$/m;
+async function failedDriver() {
+  const { spawnSync } = await import('node:child_process');
+  const p = await newProject({ bet: true });
+  const runs = path.join(p.dir, 'runs');
+  const driver = (ok) => fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? "console.log('done');" : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);"}\n`);
+  const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
+  const count = () => (fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').length : 0);
+  driver(false);
+  assert.match(kitRun().stdout, /^told the owner \(desktop\): Headless runs stopped: node cycle\.cjs failed: API Error: 402/m);
+  const plain = kitRun();
+  assert.match(plain.stdout, REFUSED, plain.stdout + plain.stderr);
+  assert.equal(count(), 1);
+  return { ...p, driver, kitRun, count };
+}
+
+test('--retry on a driver that works again: the probe runs and clears the stop, and the next plain kit run starts a cycle', async () => {
+  const { kit, driver, kitRun, count } = await failedDriver();
+  driver(true);
+  const r = kitRun('--retry', '--cycles', '2');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(count() >= 2, 'the probe ran');
+  assert.doesNotMatch(kit('brief'), /Loop is stopped/);
+  const before = count();
+  const next = kitRun();
+  assert.equal(next.status, 0, next.stdout + next.stderr);
+  assert.equal(count(), before + 1, 'the next plain kit run starts a cycle');
+});
+
+test('--retry on a driver that still fails: exactly one cycle, the stop stays, the owner is not rung again, and the line says so', async () => {
+  const { kit, kitRun, count } = await failedDriver();
+  const r = kitRun('--retry', '--cycles', '3');
+  assert.notEqual(r.status, 0);
+  assert.equal(count(), 2, 'exactly one probe cycle');
+  assert.match(r.stdout, /^the retry failed: headless runs stay stopped, and the owner was told before$/m, r.stdout);
+  assert.doesNotMatch(r.stdout, /^told the owner/m, 'not rung twice');
+  assert.match(kit('brief'), /Loop is stopped: node cycle\.cjs failed: API Error: 402/);
+  assert.match(kitRun().stdout, REFUSED, 'plain kit run still refuses');
+  assert.equal(count(), 2);
 });
