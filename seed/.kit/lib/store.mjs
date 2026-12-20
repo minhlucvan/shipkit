@@ -19,9 +19,17 @@ export const file = (...parts) => path.join(root(), ...parts);
 /** UTC timestamp to the second, e.g. 2026-12-19T08:00:00Z */
 export const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Local calendar date as YYYY-MM-DD. Today is KIT_TODAY when set (a test pins its day, so state it adds up across
- * steps, like the day's spend, cannot cross a real midnight); a given date is always that date. */
-export const localDate = (d) => (d ? d.toLocaleDateString('sv-SE') : process.env.KIT_TODAY || new Date().toLocaleDateString('sv-SE'));
+/** Under node's test runner: it sets NODE_TEST_CONTEXT in each test file's process, and every kit process a test
+ * starts inherits it. A real shell never has it, so a test switch below never reaches a real run. */
+export const underTest = () => Boolean(process.env.NODE_TEST_CONTEXT);
+
+/** Local calendar date as YYYY-MM-DD. Under a test, today is KIT_TODAY when set (a test pins its day, so state it
+ * adds up across steps, like the day's spend, cannot cross a real midnight); a real run ignores it. A given date is
+ * always that date. */
+export function localDate(d) {
+  if (!d && underTest() && process.env.KIT_TODAY) return process.env.KIT_TODAY;
+  return (d || new Date()).toLocaleDateString('sv-SE');
+}
 
 const logFile = (rel) => (process.env.KIT_LOG_ROOT ? path.join(process.env.KIT_LOG_ROOT, rel) : file(rel));
 
