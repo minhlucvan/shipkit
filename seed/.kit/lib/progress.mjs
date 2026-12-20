@@ -11,7 +11,17 @@ import * as inbox from './inbox.mjs';
 import * as ledger from './ledger.mjs';
 import * as outbox from './outbox.mjs';
 import * as repos from './repos.mjs';
-import { readLog } from './store.mjs';
+import { config, readLog } from './store.mjs';
+
+/** The day budget in team/config.json now, so a raise is seen against a stuck episode's start (I-20261220-79). */
+function dayBudget() {
+  try {
+    const d = Number(config().budget.perDayUsd);
+    return Number.isFinite(d) ? { budget: d } : {};
+  } catch {
+    return {};
+  }
+}
 
 /** The work's state now: each repo's head, each bet's stage, the verdict count, the open inbox and outbox items. */
 export function mark() {
@@ -20,6 +30,7 @@ export function mark() {
     stages: Object.fromEntries(bets.all().map((b) => [b.id, b.stage])),
     verdicts: readLog('team/ledger/verdicts.jsonl').length,
     open: [...inbox.openItems(), ...outbox.openItems()].map((r) => r.id),
+    ...dayBudget(),
   };
 }
 

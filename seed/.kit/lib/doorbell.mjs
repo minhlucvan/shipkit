@@ -114,7 +114,9 @@ export function stops() {
   const ask = 'Tell the team what to do in /ask.';
   const stuck = ledger.LOOPS.map((loop) => ledger.stuck({ loop })).filter(Boolean).map((st) => {
     const first = (st.note.match(/^.*?[.!?](?=\s|$)/)?.[0] || st.note).slice(0, 140);
-    return { why: `2 cycles in a row could not move "${st.what}" (last cycle: ${first})`, next: ask, how: ask, day: localDate(), key: `stuck:${st.loop}:${st.since}`, loop: st.loop, title: 'The team is stuck', say: 'The team is stuck', state: 'stuck', halts: true };
+    // a budget stop is the cause: the owner's door is the budget, which no agent can raise (I-20261220-79)
+    const door = st.budget ? 'The daily budget stopped it: raise the budget in team/config.json (budget.perDayUsd) to let the team go on today.' : ask;
+    return { why: `2 cycles in a row could not move "${st.what}" (last cycle: ${first})`, next: door, how: door, budget: st.budget, day: localDate(), key: `stuck:${st.loop}:${st.since}`, loop: st.loop, title: 'The team is stuck', say: 'The team is stuck', state: 'stuck', halts: true };
   });
   return [...edits, failed, budget && { ...budget, halts: true }, ...stuck].filter(Boolean);
 }

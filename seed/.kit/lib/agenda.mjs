@@ -101,13 +101,10 @@ export function build({ loop = '' } = {}) {
   rows.sort((a, b) => a.p - b.p);
   const last = ledger.recent(1)[0];
   // a note that stopped for budget goes stale once the budget allows work (I-20261220-75): the rows win
-  const staleStop = Boolean(last) && BUDGET_STOP.test(`${last.note || ''} ${last.next || ''}`) && !rows.some((r) => ['budget', 'winddown'].includes(r.kind));
+  const staleStop = Boolean(last) && ledger.budgetStop(last) && !rows.some((r) => ['budget', 'winddown'].includes(r.kind));
   return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', staleStop, spentToday: spent };
 }
 
-// only a claim that the budget stopped the work: spent, a wind-down for budget, the next day for budget, never a cost
-// note ("spent $3 of $45 estimated", "daily budget $5")
-const BUDGET_STOP = /\bbudget (is |was )?(spent|exhausted|used up)\b|\bstopped for (the )?budget\b|\b(wound|wind(ing)?) ?down\b.{0,40}\bbudget\b|\bbudget\b.{0,40}\b(wound|wind(ing)?) ?down\b|\bnext day\b.{0,60}\bbudget\b|\bbudget\b.{0,60}\bnext day\b/i;
 export const STALE_STOP = 'the last cycle stopped for budget; the budget now allows work: follow the rows';
 export const ROWS_WIN = "the agenda's rows win over the last cycle's note: the note is context, the rows are what to do";
 
