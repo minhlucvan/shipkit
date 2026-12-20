@@ -64,10 +64,26 @@ export function summary({ by = 'stage', days = 0 } = {}) {
 // ---------------------------------------------------------------- loop log
 export const LOOPS = ['make', 'play', 'lead'];
 
-export function logCycle({ note, done = [], next = '', loop = 'make' } = {}) {
+/** `top`: the agenda's top row for this loop as the cycle ended (`kit loop log` passes it), so a loop that keeps
+ * failing to move the same work shows from the loop log alone. `waits`: that row is waiting, not work (a quiet or
+ * stop row). */
+export function logCycle({ note, done = [], next = '', loop = 'make', top } = {}) {
   if (!String(note || '').trim()) throw new Error('loop log needs --note: what changed, what was decided, what was learned');
   if (!LOOPS.includes(loop)) throw new Error(`--loop must be one of ${LOOPS.join(', ')}`);
-  return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim() });
+  const at = top && { p: top.p, kind: top.kind, what: top.what, waits: /^(log the cycle|stop)/.test(top.cmd || '') };
+  return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim(), ...(at ? { top: at } : {}) });
+}
+
+/** The team is stuck: the last two cycles of a loop did nothing (no stage in their done list) while the same work,
+ * not a wait, sat on top of its agenda. Read from the loop log alone, so interactive loops count too. */
+export function stuck() {
+  const idle = (c) => (c.done || []).every((d) => ['quiet', 'stopped'].includes(d));
+  const work = (c) => c.top && c.top.p <= 2 && !c.top.waits && !['budget', 'protected', 'winddown', 'quiet'].includes(c.top.kind);
+  for (const loop of LOOPS) {
+    const [a, b] = cycles().filter((c) => (c.loop || 'make') === loop).slice(-2);
+    if (a && b && idle(a) && idle(b) && work(a) && work(b) && a.top.what === b.top.what) return { loop, what: b.top.what, note: b.note, since: b.ts };
+  }
+  return null;
 }
 
 /** Each loop's last tick and how long ago, so the lead sees a loop that went quiet. */

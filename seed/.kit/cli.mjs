@@ -218,7 +218,7 @@ async function main() {
     case 'loop': {
       if (sub === 'log') {
         const done = typeof f.done === 'string' ? f.done.split(',').map((x) => x.trim()).filter(Boolean) : [];
-        ledger.logCycle({ note: f.note === true ? '' : f.note, done, next: typeof f.next === 'string' ? f.next : '', loop: str(f.loop) || 'make' });
+        ledger.logCycle({ note: f.note === true ? '' : f.note, done, next: typeof f.next === 'string' ? f.next : '', loop: str(f.loop) || 'make', top: agenda.build({ loop: str(f.loop) || 'make' }).rows[0] });
         const told = (await import('./lib/packs.mjs')).refresh();
         return console.log(`cycle logged${told.length ? `\ntold the owner (desktop): ${told.join(' | ')}` : ''}`);
       }
