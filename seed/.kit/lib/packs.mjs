@@ -3,10 +3,10 @@
 // team in team/packs/NAME.md and filed with `kit outbox add ... --pack team/packs/NAME.md`. `kit portal` renders
 // every pack and one overview page (what waits for the owner, every ticket and its stage, scores, spend) into
 // .kit/state/portal/, which the owner opens in a browser. No dependencies: a small Markdown renderer, images inlined.
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as bets from './bets.mjs';
+import * as doorbell from './doorbell.mjs';
 import * as judge from './judge.mjs';
 import * as ledger from './ledger.mjs';
 import * as kickoff from './kickoff.mjs';
@@ -150,30 +150,8 @@ ${graded.map((o) => `<p>${esc(o.bet)} ${o.hit ? 'hit' : '<span class="low">misse
 }
 
 // ---------------------------------------------------------------- telling the owner
-const SEEN = () => file('.kit', 'state', 'notified.json');
-
-/** Requests the owner has not been told about yet: marks them told, shows a desktop notification (macOS) and
- * returns the lines, which the lead also sends to the owner's phone. */
-export function notify({ desktop = true } = {}) {
-  let seen = [];
-  try {
-    seen = JSON.parse(fs.readFileSync(SEEN(), 'utf8'));
-  } catch {}
-  const fresh = outbox.openItems().filter((r) => !seen.includes(r.id));
-  if (!fresh.length) return [];
-  const lines = fresh.map((r) => `${r.kind === 'release' ? 'Ready to try' : 'Needs your decision'}: ${r.title} (${r.id})${r.recommend ? `; the team recommends ${r.recommend}` : ''}`);
-  fs.mkdirSync(path.dirname(SEEN()), { recursive: true });
-  fs.writeFileSync(SEEN(), JSON.stringify([...seen, ...fresh.map((r) => r.id)]));
-  const off = config().notify?.desktop === false || process.env.NODE_TEST_CONTEXT || process.env.KIT_NO_NOTIFY;
-  if (desktop && !off && process.platform === 'darwin') {
-    const q = (s) => `"${String(s).replace(/["\\]/g, '\\$&').slice(0, 220)}"`;
-    const name = path.basename(file());
-    try {
-      execFileSync('osascript', ['-e', `display notification ${q(lines.join(' · '))} with title ${q(`${name}: ${fresh.length} for you`)} subtitle ${q('open the portal or ask /ask')}`], { stdio: 'ignore', timeout: 5000 });
-    } catch {}
-  }
-  return lines;
-}
+/** Ring the doorbell (doorbell.mjs) for what is new in the outbox; returns the lines said. */
+export const notify = ({ desktop = true } = {}) => doorbell.bell({ items: outbox.openItems(), desktop, dir: DIR });
 
 /** Keep the owner's view current: rebuild the portal and tell them about anything new. Never fails the caller. */
 export function refresh() {
