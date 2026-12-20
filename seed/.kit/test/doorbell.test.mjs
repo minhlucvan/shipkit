@@ -950,6 +950,30 @@ test('kit run --cycles 3 --dry-run starts no cycle, books nothing, and says what
   assert.doesNotMatch(out, /cycle 1 finished|\d+ cycles, \$/);
 });
 
+// I-20261220-75: after the owner raised the day budget, cycles copied the last note's "next: Next day…" and went quiet
+test('after a budget stop and a raised budget, the agenda and the cycle prompt say the rows win over the last note, and the top row is the bet', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject({ bet: true });
+  const cfg = path.join(dir, 'team/config.json');
+  const budget = (perDayUsd) => fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), budget: { perCycleUsd: 2, perDayUsd } }));
+  budget(5);
+  kit('cost', 'log', '--usd', '5.02', '--note', 'the day\'s cycles');
+  assert.match(kit('agenda'), /^P0 budget +daily budget spent: \$5\.02 of \$5\.00$/m);
+  kit('loop', 'log', '--note', 'Stopped: daily budget spent, $5.02 of $5.00.', '--done', 'stopped', '--next', 'Next day: the budget is spent ($5.02 of $5.00); start the split bet tomorrow');
+  budget(50); // the owner raises the day budget
+  const agenda = kit('agenda');
+  assert.doesNotMatch(agenda, /^P0 (budget|winddown)/m);
+  assert.match(agenda, /^the last cycle stopped for budget; the budget now allows work: follow the rows$/m);
+  assert.match(agenda, /^last cycle said next \(context only: the rows below are what to do\): Next day:/m);
+  const rows = agenda.split('\n').filter((l) => /^P\d/.test(l));
+  assert.match(rows[0], /^P\d bet +B-\d{8}-\d\d idea: Split a bill/, agenda);
+  const r = spawnSync(process.execPath, [CLI, 'run', '--dry-run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /the last cycle stopped for budget; the budget now allows work: follow the rows/);
+  assert.match(r.stdout, /the agenda's rows win over the last cycle's note/);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+});
+
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-noagenda-'));
