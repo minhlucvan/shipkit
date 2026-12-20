@@ -99,10 +99,10 @@ test('(iii) a judge that fails is told as a failed run: headless runs stop, the 
   const out = r.stdout + r.stderr;
   assert.notEqual(r.status, 0, out);
   assert.match(out, new RegExp(`^stopped: the product judge failed on ${id}: Chrome would not start; no verdict$`, 'm'));
-  assert.match(out, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: cycle\\.cjs failed: the product judge failed on ${id}: Chrome would not start; no verdict\\.`, 'm'));
+  assert.match(out, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: node cycle\\.cjs failed: the product judge failed on ${id}: Chrome would not start; no verdict\\.`, 'm'));
   assert.equal(verdicts(dir, 'product').length, 0);
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
-  assert.match(kit('brief'), /^Loop is stopped: cycle\.cjs failed: the product judge failed on/m);
+  assert.match(kit('brief'), /^Loop is stopped: node cycle\.cjs failed: the product judge failed on/m);
 });
 
 test('(iv) kit run --dry-run says it would judge, and judges nothing', () => {

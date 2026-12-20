@@ -339,11 +339,11 @@ export function card(b) {
   return lines.join('\n');
 }
 
-/** How a bet's product gets judged from here. An unattended cycle (kit run) may not run `kit judge record`, so a
- * subagent it starts cannot record either: it starts the judge in its own process. An open session plays it with a
- * fresh subagent and the session's browser. */
+/** How a bet's product gets judged from here. An unattended cycle (kit run) may not run `kit judge record`, and a
+ * judge started in its Bash call dies at the tool's timeout: kit run judges it itself between cycles, so inside a
+ * cycle the row is a wait (stuck skips it). An open session plays it with a fresh subagent and its browser. */
 export const howToJudge = (id) =>
-  process.env.KIT_RUN ? `./kit judge run ${id} --kind product (the judge runs in its own process and records its verdict)` : `./kit judge start ${id} --kind product, then give its prompt word for word to a fresh subagent (Agent tool)`;
+  process.env.KIT_RUN ? 'log the cycle as quiet: kit run judges it before the next cycle' : `./kit judge start ${id} --kind product, then give its prompt word for word to a fresh subagent (Agent tool)`;
 
 /** Agenda rows for bets. */
 export function tasks() {

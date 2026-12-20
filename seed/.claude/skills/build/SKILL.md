@@ -63,10 +63,12 @@ the team; read its reason, fix the plan or the contract, and run again.
 only at the bar on every one. Below it, its notes are your next work, worst first: fix those, commit, and it plays
 again (`./kit judge rounds B-...` shows the trend). Under `/lead` the lead runs the player; never score your own build.
 
-Under `kit run` (unattended), always `./kit judge run`: the judge runs in its own process and records its verdict
-(a cycle cannot, so `judge start` refuses there); it uses `./kit browse` (Chrome on this machine). In an open
-session with browser tools (`/loop /lead`), use them instead: `./kit judge start B-... --kind product` prints the
-judge's prompt; give it word for word to a fresh subagent (Agent tool) and wait.
+Under `kit run` (unattended), the product round is not yours to start: once the bet is reviewed, `kit run` judges it
+itself between cycles, in its own process (a cycle cannot record a verdict, and a round in your Bash call would die
+at its timeout), one round per run; the agenda row says to log the cycle as quiet. The next cycle finds the verdict
+and advances or reworks. In an open session with browser tools (`/loop /lead`), use them instead:
+`./kit judge start B-... --kind product` prints the judge's prompt; give it word for word to a fresh subagent
+(Agent tool) and wait.
 
 A fail comes with file:line or the step that broke: `./kit bet rework B-... --note "<their words>"` and go
 back to step 2. Never record a verdict yourself.
