@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 
 let tmp;
 const put = (p, s) => {
@@ -20,16 +23,16 @@ before(() => {
 
 test('one new release item: "Ready to try: <title>. The judge played it first." and its click opens that tile', async () => {
   const bell = await import('../lib/doorbell.mjs');
-  const r = item('R-20261220-01', 'release', 'Split a bill', { bet: 'B-20261220-01' });
+  const r = item('R-19991231-01', 'release', 'Split a bill', { bet: 'B-20261220-01' });
   const got = bell.ring({ items: [r], rung: [] });
   assert.equal(got.say, 'Ready to try: Split a bill. The judge played it first.');
-  assert.equal(got.land, '#R-20261220-01');
-  assert.deepEqual(got.keys, ['R-20261220-01']);
+  assert.equal(got.land, '#R-19991231-01');
+  assert.deepEqual(got.keys, ['R-19991231-01']);
   const lines = bell.bell({ items: [r], dir: '.kit/state/portal' });
   assert.equal(lines[0], got.say);
-  const door = path.join(tmp, '.kit/state/portal/bell-R-20261220-01.html');
-  assert.equal(lines[1], `open ${door}  (lands on #R-20261220-01)`);
-  assert.match(fs.readFileSync(door, 'utf8'), /url=index\.html#R-20261220-01"/);
+  const door = path.join(tmp, '.kit/state/portal/bell-R-19991231-01.html');
+  assert.equal(lines[1], `open ${door}  (lands on #R-19991231-01)`);
+  assert.match(fs.readFileSync(door, 'utf8'), /url=index\.html#R-19991231-01"/);
   assert.deepEqual(bell.bell({ items: [r], dir: '.kit/state/portal' }), [], 'never twice for the same thing');
 });
 
@@ -92,28 +95,91 @@ test('a bet held back by the judge, and nothing new in the outbox: no notificati
   assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal' }), []);
 });
 
-test('filings back to back ring once, naming the count; a single filing still rings', async () => {
-  const bell = await import('../lib/doorbell.mjs');
-  const two = [item('R-20', 'direction', 'Name of the app', { recommend: 'Tally' }), item('R-21', 'external', 'Pay for a domain')];
-  const first = bell.arm();
-  const second = bell.arm();
-  assert.deepEqual(bell.bell({ items: two, dir: '.kit/state/portal', token: first }), [], 'a later filing re-armed the bell');
-  const lines = bell.bell({ items: two, dir: '.kit/state/portal', token: second });
-  assert.equal(lines[0], '2 things wait for you: 2 to decide.');
-  assert.match(lines[1], /bell-turn\.html  \(lands on #turn\)$/);
-  const one = bell.arm();
-  assert.equal(bell.bell({ items: [...two, item('R-22', 'release', 'Split a bill')], dir: '.kit/state/portal', token: one })[0], 'Ready to try: Split a bill. The judge played it first.');
+test('two filings, then a loop log: one ring naming 2; the filings alone ring nothing', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const outbox = await import('../lib/outbox.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  const a = outbox.add('Name of the app', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  assert.deepEqual(packs.refresh(), [], 'a filing waits for the cycle to end');
+  const b = outbox.add('Pay for a domain', { kind: 'external', detail: 'd' });
+  assert.deepEqual(packs.refresh(), []);
+  ledger.logCycle({ note: 'filed two' });
+  const told = packs.refresh();
+  assert.equal(told[0], '2 things wait for you: 2 to decide.');
+  assert.match(told[1], /bell-turn\.html  \(lands on #turn\)$/);
+  assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/bell-turn.html'), 'utf8'), /Open the portal/);
+  const state = JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8'));
+  assert.deepEqual(state.rung.slice(-2), [a.id, b.id]);
+  assert.match(state.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, 'the time of the last ring');
+  assert.deepEqual(packs.refresh(), [], 'one cycle end rings once');
+  outbox.withdraw(a.id);
+  outbox.withdraw(b.id);
 });
 
-test('the waiter rings after the wait, in its own process, when it is still the last one armed', async () => {
+test('a loop log with nothing filed rings nothing', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  ledger.logCycle({ note: 'a quiet cycle' });
+  assert.deepEqual(packs.refresh(), []);
+});
+
+test('no timer and no background process: the bell rings in its caller, or not at all', async () => {
+  for (const f of ['doorbell.mjs', 'packs.mjs']) {
+    assert.doesNotMatch(fs.readFileSync(new URL(`../lib/${f}`, import.meta.url), 'utf8'), /\bspawn\b|setTimeout|detached|batchSeconds/, f);
+  }
   const bell = await import('../lib/doorbell.mjs');
+  for (const gone of ['arm', 'waiter', 'later']) assert.equal(bell[gone], undefined, gone);
+});
+
+test('a P0 stop rings at once, once', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  const stop = { why: 'team/config.json has an uncommitted edit', next: 'It starts again when you commit or revert it.', key: 'protected' };
+  const lines = bell.bell({ items: [], dir: '.kit/state/portal', stop });
+  assert.equal(lines[0], 'The team stopped: team/config.json has an uncommitted edit. It starts again when you commit or revert it.');
+  assert.match(lines[1], /\(lands on #banner\)$/);
+  assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal', stop }), [], 'once');
+});
+
+// Notifications on: lift the test switches for one call.
+const loud = (fn) => {
+  const saved = { NODE_TEST_CONTEXT: process.env.NODE_TEST_CONTEXT, KIT_NO_NOTIFY: process.env.KIT_NO_NOTIFY };
+  delete process.env.NODE_TEST_CONTEXT;
+  delete process.env.KIT_NO_NOTIFY;
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
+  }
+};
+
+test('with notifications on, the ring goes to the desktop notifier: the spoken line and the door in full', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  const shown = [];
+  const lines = loud(() => bell.bell({ items: [item('R-ON', 'preview', 'The portal')], dir: '.kit/state/portal', show: (s) => shown.push(s) }));
+  assert.equal(lines[0], 'Screens to look at before they are built: The portal. Yes, or what to change.');
+  assert.deepEqual(shown, [bell.script({ say: lines[0], title: path.basename(tmp), door: path.join(tmp, '.kit/state/portal/bell-R-ON.html') })]);
+});
+
+test('on Linux no desktop notification shows: the lines still come back for the caller to print', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'linux' });
+  try {
+    assert.equal(bell.desktopShow('display notification "x"'), false, 'no osascript off macOS');
+    const lines = loud(() => bell.bell({ items: [item('R-LX', 'release', 'Split a bill')], dir: '.kit/state/portal' }));
+    assert.equal(lines[0], 'Ready to try: Split a bill. The judge played it first.');
+    assert.match(lines[1], /bell-R-LX\.html  \(lands on #R-LX\)$/);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
+});
+
+test('kit loop log prints "told the owner" after a ring, the line the lead passes to the phone', async () => {
   const outbox = await import('../lib/outbox.mjs');
-  const r = outbox.add('Pick a name', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
-  const [cmd, args] = bell.waiter(bell.arm(), 10);
   const { execFileSync } = await import('node:child_process');
-  execFileSync(cmd, args, { env: { ...process.env, KIT_ROOT: tmp } });
-  assert.ok(JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8')).includes(r.id));
-  assert.match(fs.readFileSync(path.join(tmp, `.kit/state/portal/bell-${r.id}.html`), 'utf8'), /Open the portal/);
+  const r = outbox.add('Pick a font', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  const out = execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'filed one'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  assert.ok(out.includes(`told the owner (desktop): Your call: Pick a font. The team recommends: a. | open ${path.join(tmp, `.kit/state/portal/bell-${r.id}.html`)}  (lands on #${r.id})`), out);
   outbox.withdraw(r.id);
 });
 
@@ -169,4 +235,20 @@ test('a budget stop in kit run rings by itself, once, and the portal shows the b
   const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
   assert.match(html, /<div class="card stop" id="banner"><b>The team has stopped:<\/b> daily budget spent: \$15\.00 of \$15\.00\. It starts again tomorrow, or raise today's cap in team\/config\.json\.<\/div>/);
   assert.deepEqual((await run.run()).told, [], 'once');
+});
+
+test('under kit run, a cycle whose own loop log rang does not ring again at its end; one that did not log rings there', async () => {
+  const run = await import('../lib/run.mjs');
+  const agent = (file, body) => {
+    put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8' }));\n${body}\n`);
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 100 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
+  };
+  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two');");
+  const r = await run.run();
+  assert.ok(r.ok, r.result);
+  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide\./);
+  assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
+  agent('.fake/silent.mjs', "kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
+  const s = await run.run();
+  assert.equal(s.told[0], 'Your call: Pick a logo. The team recommends: b.');
 });
