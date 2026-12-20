@@ -478,6 +478,20 @@ test('a session that never ran ./kit role is refused --via-chat and --quote; one
   assert.equal(call('S-asks', cmd).status, 0, 'a registered ask session relays');
 });
 
+test('a make, play or lead session cannot make itself ask, nor can a cycle; nobody edits the roles file', () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (session, tool_name, tool_input, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  for (const role of ['make', 'play', 'lead']) {
+    assert.equal(call(`T-${role}`, 'Bash', { command: `./kit role ${role}` }).status, 0);
+    const r = call(`T-${role}`, 'Bash', { command: './kit role ask' });
+    assert.equal(r.status, 2, role);
+    assert.match(r.stderr, new RegExp(`a ${role} session cannot become ask`));
+  }
+  assert.equal(call('T-cycle', 'Bash', { command: './kit role ask' }, { KIT_RUN: '1' }).status, 2, 'a cycle');
+  assert.equal(call('T-new', 'Write', { file_path: path.join(tmp, '.kit/state/roles.json'), content: '{}' }).status, 2);
+  assert.equal(call('T-new', 'Bash', { command: 'echo {} > .kit/state/roles.json' }).status, 2);
+});
+
 test('the lead designs the operating model and the specialists', async () => {
   const operating = await lib('operating');
   const grow = await lib('grow');
