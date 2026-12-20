@@ -2,6 +2,19 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.5 (2026-12-20)
+
+- **Only a real change ends "the team is stuck".** It ends when the stuck work leaves the agenda or when you answer
+  in `/ask`. A note an agent files (a "kit bug", a steer) no longer clears it or restarts paid cycles.
+- **`kit run` says plainly why it stopped.** A stuck stop prints "stopped: the team is stuck", says it told you, and
+  exits non-zero, so cron can tell it from a finished run. A model that cannot start says it is not on PATH (or not
+  found), with how to fix it. A run that never started costs nothing and is not counted. No "undefined" in its output.
+- **The portal says when the team waits for you.** While the kickoff interview is pending it says so, instead of
+  "the team is working".
+- **`kit browse --out` keeps an absolute folder as given.**
+- **Known gap, unchanged from 2.9.4:** your word clearing a stuck loop has no automated test yet (B-20261220-09,
+  test 11).
+
 ## 2.9.4 (2026-12-20)
 
 - **A signed-off kickoff stays signed off.** Closing the approved kickoff request (`outbox done`) no longer reads as
