@@ -2,6 +2,21 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.7 (2026-12-20)
+
+- **`kit run` judges your reviewed work itself.** When a bet has passed code review, `kit run` runs the product
+  judge in its own process before the next cycle, so an unattended project reaches a product verdict. One round per
+  run; `--dry-run` says it would judge. The cycle still cannot record a verdict.
+- **`kit test --repo R`** runs a repo's own declared test command, for specialists who have no other test route.
+- **"The team is stuck" no longer fires on healthy work.** Only ticks that changed nothing count (no commit, no bet
+  moved, no verdict, nothing closed); play's rounds never count. The brief names the stuck loop and clears when its
+  work leaves the agenda, and a repeated stop says "already told the owner".
+- **`kit run` checks its arguments first.** An unknown flag, a stray word, or a bad `--cycles` or `--budget` prints
+  the usage and exits 2 before anything is paid for; `--help` prints it and exits 0.
+- **No paid cycle before your interview.** With only the kickoff interview waiting, `kit run` starts nothing, books
+  nothing, and tells you to run `/ask kickoff`.
+- Known gap: `kit run --cycles N --dry-run` still starts real cycles (I-72).
+
 ## 2.9.6 (2026-12-20)
 
 - **`kit check` no longer goes red because Chrome is slow to start.** It waits up to 60 s for the browser and says
