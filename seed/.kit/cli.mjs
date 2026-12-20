@@ -86,6 +86,7 @@ const HELP = `kit: the project's autonomous team kit
 
   kit check [--repo R] [--static] [--json]    the team folder and each repo: boundaries, purity, size, links, commands
   kit check --ratchet | --adopt [--repo R]    lower the debt baseline | record it once for a linked repo's code
+  kit test --repo R                           run the repo's declared test command (team/rules/R.json), nothing else
   kit floor [B|BASE] [--repo R] [--json]      nothing lowered since a bet's bases (or BASE): tests, assertions, silencers, rules
   kit skill new NAME --description "Use when ..."   a project skill from the template, within the cap
   kit agent [new NAME --description "Use when ..." [--tools A,B]]   the project's specialists (.claude/agents/), designed by the lead
@@ -247,9 +248,9 @@ async function main() {
       const r = check.render(s, cmds);
       if (f.json) print({ ...s, commands: cmds, ok: r.ok }, true);
       else console.log(r.text);
-      process.exitCode = r.ok ? 0 : 1;
-      return;
+      return void (process.exitCode = r.ok ? 0 : 1);
     }
+    case 'test': return void (process.exitCode = check.runTests(pos.slice(1), f)); // --repo R, and nothing else
     case 'floor': {
       // a bet id: its bases; --repo R [BASE]: one repo; else the team folder and every repo since BASE (HEAD)
       const bet = /^B-/.test(sub || '') ? bets.get(sub) : null;
@@ -257,8 +258,7 @@ async function main() {
       const r = floor.scan(bases);
       if (f.json) print(r, true);
       else console.log(floor.render(r));
-      process.exitCode = r.ok === true ? 0 : r.ok === null ? 2 : 1;
-      return;
+      return void (process.exitCode = r.ok === true ? 0 : r.ok === null ? 2 : 1);
     }
     case 'agent': {
       if (sub === 'adopt') return console.log(`installed ${grow.adopt('agent', rest[0], str(f.from))}`);

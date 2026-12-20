@@ -234,12 +234,15 @@ export function runStatic({ repo = '', teamOnly = false } = {}) {
   return { failing, known, notes, counts: now, debt };
 }
 
+/** One of a repo's declared commands, run in the repo's folder. Only commands from its rules ever reach this shell. */
+const runIn = (t, cmd, stdio = 'pipe') => spawnSync(cmd, { cwd: t.dir, shell: true, encoding: 'utf8', env: { ...process.env, KIT_TEAM: root() }, maxBuffer: 32 * 1024 * 1024, stdio });
+
 export function runCommands({ repo = '' } = {}) {
   const out = [];
   for (const t of targets(repo)) {
     if (t.kind === 'code' && !t.rules.commands?.length) out.push({ cmd: `${t.name}: (none)`, ok: null, note: `${t.name}: no commands in team/rules/${t.name}.json: lint, types and tests were not run. Add them when it gets a stack.` });
     for (const cmd of t.rules.commands || []) {
-      const p = spawnSync(cmd, { cwd: t.dir, shell: true, encoding: 'utf8', env: { ...process.env, KIT_TEAM: root() }, maxBuffer: 32 * 1024 * 1024 });
+      const p = runIn(t, cmd);
       const tail = `${p.stdout || ''}${p.stderr || ''}`.trim().split('\n').slice(-15).join('\n');
       out.push({ cmd: `${t.name}: ${cmd}`, ok: p.status === 0, exit: p.status, tail });
     }
@@ -253,6 +256,27 @@ export function runCommands({ repo = '' } = {}) {
     else out.push({ cmd: './kit replay (each app in a real browser: loads clean, and every accepted journey still works)', ok: p.status === 0, exit: p.status, tail: text.split('\n').slice(-15).join('\n') });
   }
   return out;
+}
+
+const TEST = /test|spec|jest|mocha/i;
+
+/** `kit test --repo R`: the repo's test command (the entries of its "commands" that name test, spec, jest or mocha),
+ * run in its folder, the output shown and the exit code passed back, so an agent that may run only ./kit can run the
+ * tests. It takes --repo and nothing else: no argument reaches a shell, so it never runs a command the rules do not
+ * declare. Returns the exit code. */
+export function runTests(extra = [], flags = {}) {
+  if (extra.length || Object.keys(flags).some((k) => k !== 'repo') || typeof flags.repo !== 'string' || !flags.repo) {
+    throw new Error('kit test takes only --repo R: it runs the test command team/rules/R.json declares, and nothing else');
+  }
+  const [t] = targets(flags.repo);
+  const cmds = (t.rules.commands || []).filter((c) => TEST.test(c));
+  if (!cmds.length) throw new Error(`no test command in team/rules/${t.name}.json "commands" (${(t.rules.commands || []).join('; ') || 'none'}): add the one that runs the repo's tests`);
+  for (const cmd of cmds) {
+    console.log(`${t.name}: ${cmd}`);
+    const p = runIn(t, cmd, 'inherit');
+    if (p.status !== 0) return p.status ?? 1;
+  }
+  return 0;
 }
 
 /** Lower the debt baseline to today's counts (never raises it). `adopt` records today's counts once for a linked

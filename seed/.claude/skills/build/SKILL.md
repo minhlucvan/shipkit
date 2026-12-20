@@ -27,7 +27,8 @@ effort.
 1. Contracts in the repo's contracts layer (`repos/<repo>/.../contracts`), then commit them.
 2. For each rule: a failing test against the contract, run it red, write the rule in core, run it green.
 3. Adapters, then surfaces (thin: they compose, never decide).
-4. `./kit check` until green. Fix the finding, never the check.
+4. `./kit check` until green. Fix the finding, never the check. Specialists write files with Write/Edit and run
+   tests with `./kit test --repo R` (the repo's declared test command; a headless cycle runs no node or npm).
 5. The pack's example files (greeting) exist only to be copied: once real code of a kind exists, point
    `team/rules/<repo>.json` "exemplars" at it and delete the example. Keep "app" (how to start it, its URL) current.
 6. A bet that needs a new output (an API beside the web app, a prototype, a design) gets its own repo:
