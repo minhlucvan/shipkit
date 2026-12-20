@@ -54,9 +54,15 @@ test('a non-Claude model with no price says so, never silently at Claude prices'
 
 test('a report with no per-model usage keeps the reported total and says so', async () => {
   const { parseClaude } = await import('../lib/run.mjs');
-  const r = parseClaude('{"type":"result","subtype":"success","is_error":false,"total_cost_usd":1.67,"usage":{"input_tokens":1}}');
+  const bare = '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":1.67,"usage":{"input_tokens":1}}';
+  // a DeepSeek run that died on a 402 (bench 202612200101): its model is not Claude, so no "Claude prices" label
+  const r = parseClaude(bare, undefined, 'deepseek-flash');
   assert.equal(r.usd, 1.67);
-  assert.match(r.note || '', /no per-model usage in the run report: logged at the reported total, Claude prices/);
+  assert.equal(r.note, 'no per-model usage in the run report: logged at the reported total');
+  assert.equal(r.model, 'deepseek-flash', 'the configured model, when the report names none');
+  assert.equal(parseClaude(bare).note, 'no per-model usage in the run report: logged at the reported total', 'model unknown: neutral');
+  // only a model known to be Claude gets the label
+  assert.equal(parseClaude(bare, undefined, 'claude-opus-5-5').note, 'no per-model usage in the run report: logged at the reported total, Claude prices');
 });
 
 test('a non-Claude row re-prices from its own token fields: they are the sums of what it priced', async () => {
