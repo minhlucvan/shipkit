@@ -32,7 +32,10 @@ export function command(a, prompt, budgetUsd) {
 export function billed(json, prices = config().prices || {}) {
   const models = Object.entries(json.modelUsage || {});
   const claude = (m) => m.startsWith('claude');
-  if (models.every(([m]) => claude(m))) return { usd: json.total_cost_usd ?? 0 };
+  const reported = json.total_cost_usd ?? 0;
+  // without per-model usage the model is unknown: it may be DeepSeek billed at Claude's prices
+  if (!models.length) return { usd: reported, note: 'no per-model usage in the run report: logged at the reported total, Claude prices' };
+  if (models.every(([m]) => claude(m))) return { usd: reported };
   let total = 0;
   const unpriced = [];
   for (const [m, x] of models) {
