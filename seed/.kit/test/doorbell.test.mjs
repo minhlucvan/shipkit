@@ -651,6 +651,57 @@ test('two ordinary play rounds after an owner steer, on a fresh project: not stu
   assert.doesNotMatch(fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/);
 });
 
+// Review 952934b5b2f9221c: what a loop files and closes itself inside the stuck window is not progress (as I-58).
+const idleTick = (kit, note) => kit('loop', 'log', '--note', note, '--done', 'quiet');
+const stuckLine = /^Loop make is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/m;
+
+/** Idle ticks in which the loop churns its own items: each tick it closes the one it filed the tick before, files and
+ * closes one inside the tick, and files one for the next. Returns the brief after them. */
+async function churn(file, close) {
+  const { kit } = await newProject();
+  idleTick(kit, 'Could not trim CLAUDE.md (0).');
+  let carried = '';
+  for (const n of [1, 2, 3]) {
+    if (carried) close(kit, carried);
+    close(kit, file(kit, `${n}a`));
+    carried = file(kit, `${n}b`);
+    idleTick(kit, `Could not trim CLAUDE.md (${n}).`);
+  }
+  return kit('brief');
+}
+
+test('idle ticks with an agent\'s own inbox items filed and done inside the window still make the loop stuck', async () => {
+  const brief = await churn(
+    (kit, n) => kit('inbox', 'add', `kit bug ${n}: the trim was refused`, '--kind', 'bug').match(/I-\d{8}-\d\d/)[0],
+    (kit, id) => kit('inbox', 'done', id, '--note', 'filed upstream'),
+  );
+  assert.match(brief, stuckLine);
+});
+
+test('idle ticks with the loop\'s own outbox items filed then closed, or its own bets made then dropped, still make it stuck', async () => {
+  const outbox = await churn(
+    (kit, n) => kit('outbox', 'add', `Pick a font ${n}`, '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a').match(/R-\d{8}-\d\d/)[0],
+    (kit, id) => kit('outbox', 'withdraw', id, '--note', 'not needed'),
+  );
+  assert.match(outbox, stuckLine, 'outbox');
+  const bet = await churn(
+    (kit, n) => kit('bet', 'new', `Trim tool ${n}`, '--problem', 'CLAUDE.md is over its cap', '--size', 'S').match(/B-\d{8}-\d\d/)[0],
+    (kit, id) => kit('bet', 'drop', id, '--reason', 'not needed'),
+  );
+  assert.match(bet, stuckLine, 'bets');
+});
+
+test('closing an item filed before the stuck window still counts as moved', async () => {
+  const { kit } = await newProject();
+  const id = kit('inbox', 'add', 'the owner\'s old question: why the cap?', '--kind', 'question').match(/I-\d{8}-\d\d/)[0];
+  idleTick(kit, 'Could not trim CLAUDE.md (1).');
+  idleTick(kit, 'Could not trim CLAUDE.md (2).');
+  assert.match(kit('brief'), stuckLine, 'two idle ticks: stuck');
+  kit('inbox', 'done', id, '--note', 'answered: the cap keeps the constitution readable');
+  idleTick(kit, 'Answered the old question.');
+  assert.doesNotMatch(kit('brief'), /stuck/, 'an item from before the window, closed now: moved');
+});
+
 test('a make cycle that committed work is not stuck, nor one in which a bet moved stage', async () => {
   const { execFileSync } = await import('node:child_process');
   const a = await newProject({ bet: true });
