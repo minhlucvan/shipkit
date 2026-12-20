@@ -566,3 +566,72 @@ test('at #turn the items marked new come first', async () => {
   outbox.withdraw(old.id);
   outbox.withdraw(neu.id);
 });
+
+// Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
+// each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row).
+async function stuckProject(fn) {
+  const { execFileSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
+  fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'a\nb\nc\nd\ne\nf\ng\nh\n');
+  const log = (note) => execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', note, '--done', 'quiet'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  log('Could not trim CLAUDE.md: the edit was refused.');
+  log('Still could not trim CLAUDE.md. Nothing changed.');
+  process.env.KIT_ROOT = dir;
+  try {
+    const brief = await import('../lib/brief.mjs');
+    assert.match(brief.render(brief.build()), /Loop is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/);
+    return await fn(dir);
+  } finally {
+    process.env.KIT_ROOT = tmp;
+  }
+}
+
+test('stuck, and nothing changed: kit run still refuses, and says so', () => stuckProject(async (dir) => {
+  const run = await import('../lib/run.mjs');
+  const r = await run.run();
+  assert.equal(r.ran, false);
+  assert.match(r.reason, /^the team is stuck/);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+  assert.equal((await run.run()).ran, false, 'still stuck');
+}));
+
+test('stuck, then the owner says something in /ask: kit run starts a cycle, and banner and brief agree', () => stuckProject(async (dir) => {
+  const run = await import('../lib/run.mjs');
+  const inbox = await import('../lib/inbox.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const packs = await import('../lib/packs.mjs');
+  inbox.add('raise the cap to 20 lines', { kind: 'feedback' });
+  assert.doesNotMatch(brief.render(brief.build()), /stuck/, 'the owner has answered: the brief no longer says stuck');
+  assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /The team is stuck/);
+  const r = await run.run();
+  assert.equal(r.ran, true, r.reason);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'the cycle started');
+}));
+
+test('stuck, then the cause is fixed (the agenda top changed): kit run starts a cycle, and banner and brief agree after', () => stuckProject(async (dir) => {
+  const run = await import('../lib/run.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const packs = await import('../lib/packs.mjs');
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'ok\n');
+  const r = await run.run();
+  assert.equal(r.ran, true, r.reason);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'the cycle started');
+  assert.doesNotMatch(brief.render(brief.build()), /stuck/);
+  assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /The team is stuck/);
+}));
+
+test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-noagenda-'));
+  fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 'n' }));
+  fs.writeFileSync(path.join(dir, 'team/repos.json'), '{ not json');
+  const r = spawnSync(process.execPath, [CLI, 'loop', 'log', '--note', 'worked on it', '--done', 'build'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const last = fs.readFileSync(path.join(dir, 'team/ledger/loop.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+  assert.equal(last.note, 'worked on it');
+  assert.equal(last.top, undefined);
+});
