@@ -285,3 +285,13 @@ test('kit run stopping on the budget prints "told the owner (desktop): ..." once
   assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$1\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
   assert.doesNotMatch(kitRun(), /told the owner/, 'the same stop is not told twice');
 });
+
+test('kit run --cycles 2 with the day spent prints "told the owner" once for the stop', async () => {
+  const { execFileSync } = await import('node:child_process');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 2 } }));
+  const kitRun = () => execFileSync(process.execPath, [CLI, 'run', '--cycles', '2'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const out = kitRun();
+  assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
+  assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$2\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
+  assert.doesNotMatch(kitRun(), /told the owner/, 'the same stop is not told twice');
+});
