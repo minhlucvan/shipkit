@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ledger from './ledger.mjs';
+import { protectedEdits } from './protected.mjs';
 import { config, file, localDate, now, usd } from './store.mjs';
 
 const STATE = () => file('.kit', 'state', 'notified.json');
@@ -36,13 +37,15 @@ const KIND = {
 const kind = (r) => KIND[r.kind] || ['look', (x) => `Waiting for you: ${end(x.title)}`];
 const COUNT = [['try', 'to try'], ['look', 'to look at'], ['decide', 'to decide']];
 
+const stopKey = (s) => `stop:${s.day}:${s.key}`;
+
 /** The one message to ring, or null. items: outbox records; stopped: { why, next, day, key } or null; rung: keys
- * told. A stop is keyed by its day and its key (the cap it hit), so a raised cap that is hit again rings again. */
+ * told. A stop is keyed by its day and its key (the cap it hit, or the protected file), so a raised cap that is hit
+ * again, or a second protected file, rings again. */
 export function ring({ items = [], stopped = null, rung = [] } = {}) {
   const fresh = items.filter((r) => r.status === 'open' && !rung.includes(r.id));
-  const stopKey = stopped && `stop:${stopped.day}:${stopped.key}`;
-  const stop = stopped && !rung.includes(stopKey) ? stopped : null;
-  const keys = [...fresh.map((r) => r.id), ...(stop ? [stopKey] : [])];
+  const stop = stopped && !rung.includes(stopKey(stopped)) ? stopped : null;
+  const keys = [...fresh.map((r) => r.id), ...(stop ? [stopKey(stop)] : [])];
   if (!keys.length) return null;
   const halt = stop ? `The team stopped: ${stop.why}. ${stop.next}` : '';
   if (!fresh.length) return { say: halt, land: '#banner', keys };
@@ -59,7 +62,15 @@ export function stopState() {
   const cap = config().budget.perDayUsd;
   const spent = ledger.spentToday();
   if (spent < cap) return null;
-  return { why: `daily budget spent: ${usd(spent)} of ${usd(cap)}`, when: 'tomorrow', next: "It starts again tomorrow, or raise today's cap.", day: localDate(), key: cap };
+  return { why: `daily budget spent: ${usd(spent)} of ${usd(cap)}`, next: "It starts again tomorrow, or raise today's cap.", how: "It starts again tomorrow, or raise today's cap in team/config.json.", day: localDate(), key: cap };
+}
+
+/** Every stop now, as the agenda's P0 rows see them: each protected file with an uncommitted edit (keyed by its
+ * file), then today's budget. `next` ends the notification, `how` the portal's banner. */
+export function stops() {
+  const resume = 'It starts again when you commit or revert it.';
+  const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}` }));
+  return [...edits, stopState()].filter(Boolean);
 }
 
 /** The osascript line: the spoken text is cut to fit, the door's path never is. */
@@ -91,12 +102,13 @@ export function desktopShow(text) {
   }
 }
 
-/** Ring the doorbell for what is new (and for `stop`, or today's budget stop): remembers it, writes the door, shows
+/** Ring the doorbell for what is new, and for the first stop not yet rung: remembers it, writes the door, shows
  * the notification through `show`. Returns the lines said, the last one how to open the portal where the click
  * lands; the caller prints them, so a ring no desktop can show still reaches the owner. */
-export function bell({ items = [], desktop = true, dir, stop, show = desktopShow }) {
+export function bell({ items = [], desktop = true, dir, show = desktopShow }) {
   const state = read();
-  const got = ring({ items, stopped: stop ? { day: localDate(), ...stop } : stopState(), rung: state.rung });
+  const stopped = stops().find((s) => !state.rung.includes(stopKey(s))) || null;
+  const got = ring({ items, stopped, rung: state.rung });
   const next = { ...state, cycle: ledger.cycles().length };
   if (got) Object.assign(next, { rung: [...state.rung, ...got.keys], at: now() });
   fs.mkdirSync(path.dirname(STATE()), { recursive: true });

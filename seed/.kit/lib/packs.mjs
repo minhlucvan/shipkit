@@ -132,7 +132,7 @@ export function portal() {
   if (model) fs.writeFileSync(path.join(dir, 'operating-model.html'), page('How we work', `<p class="mute"><a href="index.html">← portal</a></p>${markdown(fs.readFileSync(file(operating.PATH), 'utf8'))}`));
   const body = `<p class="mute">${esc(new Date().toLocaleString())} · today ${usd(ledger.spentToday())} of ${usd(c.budget.perDayUsd)} · last 7 days ${usd(week)}</p>
 <h1>${esc(name)}</h1>
-${(() => { const s = doorbell.stopState(); return s ? `<div class="card stop" id="banner"><b>The team has stopped:</b> ${esc(s.why)}. It starts again ${esc(s.when)}, or raise today's cap in team/config.json.</div>` : ''; })()}
+${(() => { const s = doorbell.stops(); return s.length ? `<div class="card stop" id="banner">${s.map((x) => `<b>The team has stopped:</b> ${esc(x.why)}. ${x.how}`).join('<br>')}</div>` : ''; })()}
 <h2 id="turn">Waiting for you (${open.length})</h2>
 ${open.length ? open.map((r) => `<div class="card ask" id="${esc(r.id)}"><b><a href="${esc(r.id)}.html">${esc(r.title)}</a></b> <span class="pill">${esc(r.kind)}</span><br>${r.recommend ? `The team recommends: <b>${esc(r.recommend)}</b><br>` : ''}<span class="mute">${answerHow(r)}</span></div>`).join('') : '<p class="mute">Nothing: the team is working.</p>'}
 ${(() => { const k = kickoff.status(bets.all()); return k.done ? '' : `<h2>Kickoff</h2><p>${k.phases.map((p) => `${p.problem ? '·' : '✓'} ${esc(p.key)}`).join(' &nbsp; ')} &nbsp; ${esc(k.signoff)}</p>`; })()}
@@ -151,8 +151,8 @@ ${graded.map((o) => `<p>${esc(o.bet)} ${o.hit ? 'hit' : '<span class="low">misse
 }
 
 // ---------------------------------------------------------------- telling the owner
-/** Ring the doorbell (doorbell.mjs) for what is new in the outbox, and for `stop`; returns the lines said. */
-export const notify = ({ desktop = true, stop } = {}) => doorbell.bell({ items: outbox.openItems(), desktop, dir: DIR, stop });
+/** Ring the doorbell (doorbell.mjs) for what is new in the outbox, and for a stop; returns the lines said. */
+export const notify = ({ desktop = true } = {}) => doorbell.bell({ items: outbox.openItems(), desktop, dir: DIR });
 
 /** Keep the owner's view current: rebuild the portal, and at a cycle's end (a loop log since the bell last looked)
  * ring once for what was filed in it. Returns the lines said. Never fails the caller. */

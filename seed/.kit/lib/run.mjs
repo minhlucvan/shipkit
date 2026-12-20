@@ -90,7 +90,7 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   for (let i = 0; i < cycles; i++) {
     const top = build().rows[0];
     if (!top || ['quiet', 'waiting', 'vision', 'budget', 'protected'].includes(top.kind)) {
-      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}`, ...(top?.p === 0 && ['budget', 'protected'].includes(top.kind) ? { told: await told(top.kind === 'protected' ? PROTECTED(top) : undefined) } : {}) });
+      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}`, ...(top?.p === 0 && ['budget', 'protected'].includes(top.kind) ? { told: await told() } : {}) });
       break;
     }
     const r = await run({ budget });
@@ -106,20 +106,17 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   return out;
 }
 
-/** A cycle ended or the loop stopped: rebuild the portal, ring the doorbell for what is new (a stop rings once) and
- * print what it said, as `kit loop log` does, so the lead sees it where no desktop notification shows. */
-async function told(stop) {
+/** A cycle ended or the loop stopped: rebuild the portal and ring the doorbell for what is new (a stop rings once).
+ * Returns the lines said, for the command to print. */
+async function told() {
   try {
     const packs = await import('./packs.mjs');
     packs.portal();
-    const lines = packs.notify({ stop });
-    if (lines.length) console.log(`told the owner (desktop): ${lines.join(' | ')}`);
-    return lines;
+    return packs.notify();
   } catch {
     return [];
   }
 }
-const PROTECTED = (top) => ({ why: top.what, next: 'It starts again when you commit or revert it.', key: 'protected' });
 
 /** One unattended cycle. */
 export async function run({ dryRun = false, budget } = {}) {
