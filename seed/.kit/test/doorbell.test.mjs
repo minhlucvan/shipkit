@@ -1,10 +1,10 @@
 // The doorbell (B-20261220-05): one desktop notification per new thing that waits for the owner.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 
@@ -31,7 +31,7 @@ const judged = (bet, { pass }) => {
 const DAY = '2001-02-03';
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-bell-'));
+  tmp = tempDir('kit-bell-');
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 5 } }));
   process.env.KIT_ROOT = tmp;
   process.env.KIT_TODAY = DAY;
@@ -563,7 +563,7 @@ test('a stop after a recovery rings again: fail, a run that works, fail', async 
 // I-20261220-47: the portal says what the owner must do first.
 test('a fresh portal leads with the kickoff interview, and never says the team is working when no loop ticked today', async () => {
   const packs = await import('../lib/packs.mjs');
-  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-fresh-'));
+  const fresh = tempDir('kit-fresh-');
   fs.mkdirSync(path.join(fresh, 'team'), { recursive: true });
   fs.mkdirSync(path.join(fresh, 'product'), { recursive: true });
   fs.writeFileSync(path.join(fresh, 'team/config.json'), JSON.stringify({ name: 'f' }));
@@ -605,7 +605,7 @@ test('at #turn the items marked new come first', async () => {
 // `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
 async function newProject({ bet = false, overCap = !bet, interview = false } = {}) {
   const { execFileSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
+  const dir = tempDir('kit-stuck-');
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
@@ -715,6 +715,46 @@ test('closing an owner-proven inbox item filed inside the window counts as moved
   } finally {
     delete process.env.KIT_TRANSCRIPTS;
   }
+});
+
+// I-74: a cycle cannot write the owner's proof, even with the owner's whole message in the chat to quote
+const RELAY_REFUSED = /only the owner's own session \(\/ask\) can relay the owner's words/;
+async function relayingCycle(args) {
+  const { chats, said } = await import('./said.mjs');
+  const { spawnSync } = await import('node:child_process');
+  const p = await newProject();
+  chats(p.dir);
+  try {
+    said('raise the cap to 20 lines, please');
+    const argv = typeof args === 'function' ? args(p.kit) : args;
+    const out = path.join(p.dir, 'relay.out');
+    fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `const r = require('child_process').spawnSync(process.execPath, ${JSON.stringify([CLI, ...argv])}, { encoding: 'utf8' });\nrequire('fs').writeFileSync(${JSON.stringify(out)}, r.status + '\\n' + r.stdout + r.stderr);\n`);
+    const run = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: p.dir } });
+    assert.ok(fs.existsSync(out), run.stdout + run.stderr);
+    return { ...p, said: fs.readFileSync(out, 'utf8') };
+  } finally {
+    delete process.env.KIT_TRANSCRIPTS;
+  }
+}
+
+test('a kit run cycle that runs inbox add --via-chat with the owner\'s whole message is refused, and nothing is written', async () => {
+  const quote = 'raise the cap to 20 lines, please';
+  const { kit, said } = await relayingCycle(['inbox', 'add', quote, '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', quote, '--relay', 'ask']);
+  assert.match(said, /^[1-9]\d*\n/, said);
+  assert.match(said, RELAY_REFUSED);
+  assert.doesNotMatch(kit('inbox', 'list', '--all'), /raise the cap/);
+});
+
+test('a kit run cycle that runs outbox approve --via-chat is refused, and the request stays open', async () => {
+  const quote = 'raise the cap to 20 lines, please';
+  let id;
+  const { kit, said } = await relayingCycle((k) => {
+    id = k('outbox', 'add', 'Raise the cap?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').match(/R-\d{8}-\d\d/)[0];
+    return ['outbox', 'approve', id, '--via-chat', '--quote', quote, '--relay', 'ask'];
+  });
+  assert.match(said, /^[1-9]\d*\n/, said);
+  assert.match(said, RELAY_REFUSED);
+  assert.equal(JSON.parse(kit('outbox', 'show', id, '--json')).status, 'open');
 });
 
 test('closing an item filed before the stuck window still counts as moved', async () => {
@@ -896,9 +936,59 @@ test('kit run with only the interview on make\'s agenda: no cycle, says the team
   }
 });
 
+// I-20261220-72: --cycles N --dry-run started real, paid cycles
+test('kit run --cycles 3 --dry-run starts no cycle, books nothing, and says what the cycles would do', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject();
+  const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '3', '--dry-run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const out = r.stdout + r.stderr;
+  assert.equal(r.status, 0, out);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')), `no cycle started: ${out}`);
+  assert.ok(!fs.existsSync(path.join(dir, 'team/ledger/cost.jsonl')), 'nothing booked');
+  assert.match(kit('loop', 'recent'), /no cycles yet/);
+  assert.match(out, /^dry run: up to 3 cycles; the first would work "CLAUDE\.md has 9 lines \(cap 5\)", and each later one the agenda's top row when it starts: .*cycle\.cjs/m);
+  assert.doesNotMatch(out, /cycle 1 finished|\d+ cycles, \$/);
+});
+
+// I-20261220-75: after the owner raised the day budget, cycles copied the last note's "next: Next day…" and went quiet
+test('after a budget stop and a raised budget, the agenda and the cycle prompt say the rows win over the last note, and the top row is the bet', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject({ bet: true });
+  const cfg = path.join(dir, 'team/config.json');
+  const budget = (perDayUsd) => fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), budget: { perCycleUsd: 2, perDayUsd } }));
+  budget(5);
+  kit('cost', 'log', '--usd', '5.02', '--note', 'the day\'s cycles');
+  assert.match(kit('agenda'), /^P0 budget +daily budget spent: \$5\.02 of \$5\.00$/m);
+  kit('loop', 'log', '--note', 'Stopped: daily budget spent, $5.02 of $5.00.', '--done', 'stopped', '--next', 'Next day: the budget is spent ($5.02 of $5.00); start the split bet tomorrow');
+  budget(50); // the owner raises the day budget
+  const agenda = kit('agenda');
+  assert.doesNotMatch(agenda, /^P0 (budget|winddown)/m);
+  assert.match(agenda, /^the last cycle stopped for budget; the budget now allows work: follow the rows$/m);
+  assert.match(agenda, /^last cycle said next \(context only: the rows below are what to do\): Next day:/m);
+  const rows = agenda.split('\n').filter((l) => /^P\d/.test(l));
+  assert.match(rows[0], /^P\d bet +B-\d{8}-\d\d idea: Split a bill/, agenda);
+  const r = spawnSync(process.execPath, [CLI, 'run', '--dry-run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /the last cycle stopped for budget; the budget now allows work: follow the rows/);
+  assert.match(r.stdout, /the agenda's rows win over the last cycle's note/);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+});
+
+test('an ordinary cost note is no budget stop: no stale-stop flag', async () => {
+  const { kit } = await newProject({ bet: true });
+  for (const [note, next] of [
+    ['Researched the split bet: spent $3 of $45 estimated.', 'Design the split screen; daily budget $5, plenty left.'],
+    ['Built the rounding. The budget is fine.', 'Next: the totals screen, then the review.'],
+    ['Scored the bet: cost $12 for the day so far.', 'Tomorrow is the review; the next day the judge.'],
+  ]) {
+    kit('loop', 'log', '--note', note, '--done', 'research', '--next', next);
+    assert.doesNotMatch(kit('agenda'), /stopped for budget/, `${note} / ${next}`);
+  }
+});
+
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-noagenda-'));
+  const dir = tempDir('kit-noagenda-');
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 'n' }));
   fs.writeFileSync(path.join(dir, 'team/repos.json'), '{ not json');

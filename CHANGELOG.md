@@ -2,6 +2,19 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.9 (2026-12-20)
+
+- **Only your own /ask session can relay your words.** Recording your decision or idea "from chat" (`--via-chat
+  --quote`) is refused in kit run's cycles, judge runs, swarm workers, and any session that hasn't registered as
+  ask; /ask registers itself (`./kit role ask`), and no other role can become ask. The quote must be the whole of
+  one message you typed, at least a sentence, or your latest message in that /ask session (so "yes" or "go" works
+  right after the question).
+- **`kit run --cycles N --dry-run`** says what the cycles would do and starts nothing.
+- **The agenda wins over the last cycle's note.** After you raise the budget, a note that said "budget spent, next
+  day" is flagged as stale and the team follows the agenda's rows.
+- **The kit's tests clean up after themselves.** Every test removes its temporary project, pass or fail; before,
+  each `kit check` could leave about 100 folders in your temp folder.
+
 ## 2.9.8 (2026-12-20)
 
 - **A stuck loop can no longer keep itself "moving" with its own paperwork.** Items the loop files and closes, outbox

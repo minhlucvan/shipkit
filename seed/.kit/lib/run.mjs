@@ -16,6 +16,10 @@ export { driver };
 export const PROMPT =
   'Run one cycle of this project loop: read .claude/skills/cycle/SKILL.md and follow it exactly. Nobody will answer questions during this run.';
 
+/** The cycle's prompt: the agenda's rows win over the last note, and a budget stop the budget no longer holds is
+ * named (I-20261220-75). */
+const promptFor = (a, ag) => [PROMPT, `${ag.ROWS_WIN}.`, ...(a.staleStop ? [`${ag.STALE_STOP}.`] : [])].join(' ');
+
 export function command(a, prompt, budgetUsd) {
   if (a.name === 'claude') {
     const args = ['-p', prompt, '--output-format', 'json', '--max-budget-usd', String(budgetUsd), '--permission-mode', a.permissionMode || 'acceptEdits'];
@@ -132,7 +136,9 @@ export function budgetFor(perRun) {
 
 /** Cycles until there is nothing the team can do: stops on a failed run, a spent budget, or an agenda whose top
  * is quiet, waiting on the owner, or waiting for the idea. Each cycle still runs, bills and logs on its own. */
-export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
+export async function runMany({ cycles = 1, budget, dryRun = false, onCycle = () => {} } = {}) {
+  // a dry run starts nothing and books nothing (I-20261220-72): it says what the first cycle would run
+  if (dryRun) return [await run({ dryRun, budget, cycles })];
   const { build } = await import('./agenda.mjs');
   const out = [];
   for (let i = 0; i < cycles; i++) {
@@ -199,7 +205,7 @@ export function report(rs, { many = false } = {}) {
 }
 
 /** One unattended cycle. */
-export async function run({ dryRun = false, budget } = {}) {
+export async function run({ dryRun = false, budget, cycles = 1 } = {}) {
   const c = config();
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
@@ -211,16 +217,19 @@ export async function run({ dryRun = false, budget } = {}) {
   const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
   if (stuck) return { ran: false, halts: true, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told(), said: rung(stuck, (await import('./packs.mjs')).DIR) }) };
   // before the owner's interview nothing can be researched or built: a paid cycle would only say so (I-20261220-68)
-  const top = agenda.build({ loop: 'make' }).rows[0];
+  const now = agenda.build({ loop: 'make' });
+  const top = now.rows[0];
+  const prompt = promptFor(now, agenda);
   if (top?.kind === 'kickoff' && /waiting for the owner's interview/.test(top.what)) return { ran: false, halts: true, reason: 'the team waits for your interview: run /ask kickoff in Claude Code in this folder. No cycle started, nothing booked.' };
   // a product round first, in its own process: a cycle may not record a verdict, and a judge in its Bash call dies at
   // the tool's timeout (B-20261220-18). One round per kit run; the next run starts a cycle
   if (top?.judge) return dryRun ? { ran: false, reason: `dry run: would judge ${top.judge} first (kit judge run ${top.judge} --kind product, in its own process), and start no cycle` } : judgeFirst(top.judge, c);
-  if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
+  const plan = cycles > 1 ? `dry run: up to ${cycles} cycles; the first would work "${top?.what || 'an empty agenda'}", and each later one the agenda's top row when it starts` : 'dry run';
+  if (dryRun) return { ran: false, reason: plan, ...command(c.agent, prompt, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   let r;
   try {
-    r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+    r = await runAgent({ prompt, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
   } catch (e) {
     // a driver that cannot start (not on PATH, as under cron or launchd) stops headless runs, told like a failed run;
     // it never ran, so it is no cycle

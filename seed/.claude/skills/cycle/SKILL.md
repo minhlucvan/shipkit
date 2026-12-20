@@ -14,9 +14,12 @@ rules, and leave a clear trail. CLAUDE.md applies.
 ## 0. Orient
 
 ```bash
-./kit loop recent --n 3   # what the last cycles did and said to do next
-./kit agenda              # the work for now, in order
+./kit loop recent --n 3   # what the last cycles did and said to do next: context only
+./kit agenda              # the work for now, in order: this decides
 ```
+
+The agenda's rows win over the last note. A note's "next" (a budget stop, "next day", a dollar figure) was true
+when it was written; if the agenda has no budget or winddown row now, the budget allows work: follow the rows.
 
 Work the way `team/operating-model.md` says: its stages, and its specialists (`.claude/agents/`, listed by
 `./kit agent`) brought in as subagents for their stage. Hand each one the ticket and what it must hand back.

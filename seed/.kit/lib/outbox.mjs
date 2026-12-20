@@ -13,7 +13,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import * as packs from './packs.mjs';
 import { undeliverable } from './release-gate.mjs';
-import { append, merged, nextId, now, file } from './store.mjs';
+import { append, merged, nextId, now, file, readLog } from './store.mjs';
 import { transcriptsDir } from './sessions.mjs';
 
 const LOG = 'team/bets/outbox.jsonl';
@@ -89,12 +89,12 @@ async function terminalConfirm(id, interactive) {
 
 /** What the owner typed in this folder's Claude Code sessions in the last day: their own messages only, never a
  * tool result, a skill's text or a reminder. An agent can type an id; it cannot type into the owner's chat. */
-export function ownerLines({ hours = 24 } = {}) {
+export function ownerLines({ hours = 24, session = '' } = {}) {
   const dir = transcriptsDir();
   if (!fs.existsSync(dir)) return [];
   const since = Date.now() - hours * 3600000;
   const out = [];
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) {
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl') && (!session || x === `${session}.jsonl`))) {
     const p = path.join(dir, f);
     if (fs.statSync(p).mtimeMs < since) continue;
     for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
@@ -116,18 +116,42 @@ export function ownerLines({ hours = 24 } = {}) {
   return out;
 }
 
-const squash = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
-
 /** The owner's words, checked against what they typed in this folder: who relayed them, for the record. */
 export const ownerSaid = (quote, relay) => chatConfirm('', quote, relay);
 
+/** I-74: the owner's words are relayed only by the owner's own session (/ask). A kit run cycle, the judge's run and a
+ * swarm worker are known here by their environment; a make, play or lead session (and its subagents, which share its
+ * id) by the guard, which knows each session's role. */
+export function mayRelay() {
+  if (process.env.KIT_RUN || process.env.KIT_JUDGE_RUN || process.env.KIT_WORKER) {
+    throw new Error("--via-chat and --quote are refused in a kit run cycle, a judge run and a swarm worker: only the owner's own session (/ask) can relay the owner's words");
+  }
+}
+
+const whole = (s) => String(s).replace(/\s+/g, ' ').trim();
+
+/** The owner's latest message in the ask session relaying now: the guard marks each relay it lets through in
+ * team/ledger/tools.jsonl (relay: true) with its session, and that session's transcript is <session>.jsonl. */
+function latestInRelayingSession() {
+  const since = Date.now() - 10 * 60000;
+  const row = readLog('team/ledger/tools.jsonl').filter((r) => r.relay && !r.refused && r.run === 'session' && Date.parse(r.ts) >= since).at(-1);
+  const session = path.basename(String(row?.session || ''));
+  return session ? ownerLines({ session }).at(-1) : undefined;
+}
+
+/** The owner's word is one whole message they typed (whitespace runs collapsed, ends trimmed), never a piece of one,
+ * and at least a sentence: 3 words and 12 characters. A fragment of a longer message can say the opposite of it. A
+ * short reply ("go", "yes") stands only as the whole of the owner's latest message in the ask session relaying it. */
 function chatConfirm(id, quote, relay) {
-  const q = String(quote || '').trim();
+  mayRelay();
+  const q = whole(quote || '');
   if (!q) throw new Error("--via-chat needs --quote: the owner's exact words from the chat");
   if (!String(relay || '').trim()) throw new Error('--via-chat needs --relay: the session that received the message');
-  // the owner answers in their own words ("go with A"); the words must be a message they typed in this folder
-  if (!ownerLines().some((l) => squash(l).includes(squash(q)))) {
-    throw new Error(`"${q}" is not in anything the owner typed in this folder's chats in the last day: quote their words exactly, or ask them`);
+  if (!ownerLines().some((l) => whole(l) === q)) {
+    throw new Error(`"${q}" is not a whole message the owner typed in this folder's chats in the last day: quote their whole message exactly, or ask them`);
+  }
+  if ((q.split(' ').length < 3 || q.length < 12) && whole(latestInRelayingSession() ?? '') !== q) {
+    throw new Error(`"${q}" is too short to stand as the owner's word: at least 3 words and 12 characters, unless it is the whole of their latest message in this ask session. Ask them to say it in a sentence`);
   }
   return `owner (chat, relayed by ${relay.trim()})`;
 }

@@ -64,7 +64,8 @@ export function build({ loop = '' } = {}) {
     const paused = judge.paused(b.id);
     // `judge`: a product round kit run starts itself between cycles (B-20261220-18)
     if (paused) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: round ${paused.token} was interrupted on this build`, why: 'finish it rather than play it again from the start', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product (resumes it: the brief says what is saved)` });
-    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });    const r = judge.rounds(b.id);
+    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });
+    const r = judge.rounds(b.id);
     const last = r.rounds.at(-1);
     if (r.stuck) rows.push({ p: 1, kind: 'quality', what: `${b.id} quality is stuck: three play rounds and ${last.weakest} is still ${last.min} (bar ${r.bar})`, why: 'polishing the same approach again will not lift it', cmd: `change the approach for ${last.weakest} (stack, art, design), or ask the owner for a direction: ./kit judge rounds ${b.id}` });
     else if (last && last.verdict !== 'pass') rows.push({ p: 2, kind: 'quality', what: `${b.id} plays below the bar: ${Object.entries(last.scores).filter(([, v]) => v < r.bar).map(([k, v]) => `${k} ${v}`).join(', ')} (bar ${r.bar})`, why: 'the play loop scored it; the owner only sees work at the bar', cmd: `/build ${b.id}: fix what the player listed, worst first (./kit judge list ${b.id}), then play it again` });
@@ -99,8 +100,16 @@ export function build({ loop = '' } = {}) {
   if (rows.length === 0) rows.push({ p: 9, kind: 'quiet', what: 'nothing on the agenda', why: 'inbox empty, no bets open, nothing from the owner', cmd: './kit loop log --note "quiet" --done quiet' });
   rows.sort((a, b) => a.p - b.p);
   const last = ledger.recent(1)[0];
-  return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', spentToday: spent };
+  // a note that stopped for budget goes stale once the budget allows work (I-20261220-75): the rows win
+  const staleStop = Boolean(last) && BUDGET_STOP.test(`${last.note || ''} ${last.next || ''}`) && !rows.some((r) => ['budget', 'winddown'].includes(r.kind));
+  return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', staleStop, spentToday: spent };
 }
+
+// only a claim that the budget stopped the work: spent, a wind-down for budget, the next day for budget, never a cost
+// note ("spent $3 of $45 estimated", "daily budget $5")
+const BUDGET_STOP = /\bbudget (is |was )?(spent|exhausted|used up)\b|\bstopped for (the )?budget\b|\b(wound|wind(ing)?) ?down\b.{0,40}\bbudget\b|\bbudget\b.{0,40}\b(wound|wind(ing)?) ?down\b|\bnext day\b.{0,60}\bbudget\b|\bbudget\b.{0,60}\bnext day\b/i;
+export const STALE_STOP = 'the last cycle stopped for budget; the budget now allows work: follow the rows';
+export const ROWS_WIN = "the agenda's rows win over the last cycle's note: the note is context, the rows are what to do";
 
 export { protectedEdits };
 
@@ -112,7 +121,8 @@ export function settleStuck() {
 
 export function render(a) {
   const out = [];
-  if (a.lastNext) out.push(`last cycle said next: ${a.lastNext}`);
+  if (a.staleStop) out.push(STALE_STOP);
+  if (a.lastNext) out.push(`last cycle said next (context only: the rows below are what to do): ${a.lastNext}`);
   out.push(`spent today: ${usd(a.spentToday)} · waiting on the owner: ${a.waitingOnOwner}`);
   for (const r of a.rows) out.push(`P${r.p} ${r.kind.padEnd(8)} ${r.what}\n            why: ${r.why}\n            do:  ${r.cmd}`);
   return out.join('\n');

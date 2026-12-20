@@ -58,6 +58,7 @@ function files(dir, id) {
 const STAGE_OF = { idea: 'research', researched: 'design', designed: 'build', building: 'build', reviewed: 'review', judged: 'test' };
 function attribute(role) {
   if (!role) return { stage: 'loop' };
+  if (role === 'ask') return { stage: 'loop', role };
   const going = bets.all().filter((x) => bets.IN_PROGRESS.includes(x.stage));
   // with several bets in progress a turn's bet is unknown: book it to none rather than guess
   if (role !== 'lead' && going.length > 1) return { stage: 'loop', role, note: SEVERAL };

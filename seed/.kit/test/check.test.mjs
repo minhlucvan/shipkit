@@ -1,10 +1,10 @@
 // node --test .kit/test/*.test.mjs   (from the project root)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -18,7 +18,7 @@ const check = () => import('../lib/check.mjs');
 const rules = (s) => s.failing.map((x) => `${x.rule} ${x.file}`).sort();
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-check-'));
+  tmp = tempDir('kit-check-');
   put('team/rules.json', fs.readFileSync(path.join(SEED, '.kit/repos/code/rules.json'), 'utf8'));
   put('team/repos.json', '{"app":{"kind":"code","path":"repos/app"}}');
   put('team/config.json', '{"name":"t"}');

@@ -1,9 +1,9 @@
 // Project-owned skills and tools.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { before, test } from 'node:test';
+import { tempDir } from './tmp.mjs';
 
 let tmp;
 const put = (p, s) => {
@@ -12,7 +12,7 @@ const put = (p, s) => {
 };
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-grow-'));
+  tmp = tempDir('kit-grow-');
   put('team/config.json', JSON.stringify({ name: 'g', caps: { constitutionLines: 150, skills: 2, skillLines: 200 } }));
   put('team/rules.json', JSON.stringify({ roots: ['app', 'tools'], layers: [], maxLines: { default: 400 } }));
   put('.claude/skills/ask/SKILL.md', '---\nname: ask\n---\n');

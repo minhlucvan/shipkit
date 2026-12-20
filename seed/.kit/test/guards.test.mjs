@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -20,7 +21,7 @@ const lib = (n) => import(path.join(SEED, '.kit', 'lib', `${n}.mjs`));
 const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-guard-'));
+  tmp = tempDir('kit-guard-');
   put('team/config.json', '{"name":"g"}');
   put('team/rules/app.json', fs.readFileSync(path.join(SEED, '.kit/repos/code/rules.json'), 'utf8'));
   put('team/repos.json', '{"app":{"kind":"code","path":"repos/app"}}');
@@ -208,6 +209,21 @@ test('a Chrome that never opens its port: a named state, the browser and not the
   assert.ok(Date.now() - t0 < 8000, 'it gave up at the ceiling, not at a fixed 10 s');
 });
 
+// I-20261220-76: browse is not a temp leak: every call reuses the project's one profile folder, and adds nothing to TMPDIR
+test('two browse calls reuse one profile folder in the project and leave nothing in TMPDIR', () => {
+  const empty = tempDir('kit-browse-tmp-');
+  const chromeBin = fakeChrome('reuse-chrome', 0);
+  const call = () => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', 'eval 1+1'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: '4', TMPDIR: empty } });
+  const state = path.join(tmp, '.kit/state');
+  for (const n of [1, 2]) {
+    const r = call();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(fs.existsSync(path.join(state, 'browser')), `call ${n}: the profile is kept`);
+    assert.deepEqual(fs.readdirSync(state).filter((f) => /browser/.test(f)), ['browser'], `call ${n}: one profile folder`);
+  }
+  assert.deepEqual(fs.readdirSync(empty), [], 'nothing in TMPDIR');
+});
+
 test('kit replay reports a browser that did not start as its own finding, a failure that is not the code', async () => {
   const { render } = await lib('replay');
   const text = render({ ok: false, browser: 'Chrome did not start in 60 s: the machine is busy, or Chrome is missing or broken', results: [] });
@@ -322,7 +338,7 @@ test('a paid tool gets only the keys the owner granted, and stops at its cap', a
 test('an open session is priced from its transcript, once, and headless runs are not counted again', async () => {
   const sessions = await lib('sessions');
   const ledger = await lib('ledger');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-tx-'));
+  const dir = tempDir('kit-tx-');
   process.env.KIT_TRANSCRIPTS = dir;
   const msg = (id, usage) => JSON.stringify({ type: 'assistant', message: { id, model: 'claude-opus-5-5', usage } });
   // the same message streamed twice: counted once, at its last usage
@@ -435,6 +451,61 @@ test('under /lead the play session is a player: it cannot read the code, the des
   ledger.logCycle({ note: 'played round 1', loop: 'play' });
   assert.equal(ledger.status().find((s) => s.loop === 'play').note, 'played round 1');
   assert.throws(() => ledger.logCycle({ note: 'x', loop: 'other' }), /--loop must be/);
+});
+
+// I-74: a make, play or lead session (and its subagents, which share its id), a swarm worker and a kit run cycle never
+// relay the owner's words; the owner's own session (/ask, no loop role) does
+test('only the owner\'s own session relays the owner\'s words: make, play, lead, workers and cycles are refused --via-chat and --quote', () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (session, command, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  const relay = [
+    './kit inbox add "make the totals bigger on phones" --kind feedback --source ask --via-chat --quote "make the totals bigger on phones" --relay ask',
+    './kit outbox approve R-20261220-01 --via-chat --quote "yes, go with the team pick" --relay ask',
+    './kit outbox answer R-20261220-01 "A" --quote "go with A for the colours"',
+  ];
+  for (const role of ['make', 'play', 'lead']) {
+    assert.equal(call(`S-${role}`, `./kit role ${role}`).status, 0);
+    for (const cmd of relay) {
+      const r = call(`S-${role}`, cmd);
+      assert.equal(r.status, 2, `${role}: ${cmd}`);
+      assert.match(r.stderr, /only the owner's own session \(\/ask\) can relay the owner's words/);
+    }
+  }
+  assert.equal(call('S-ask', './kit role ask').status, 0, 'the ask skill registers its role');
+  for (const env of [{ KIT_WORKER: 'w1' }, { KIT_RUN: '1' }]) assert.equal(call('S-ask', relay[0], env).status, 2, JSON.stringify(env));
+  assert.equal(call('S-ask', relay[0]).status, 0, 'the owner\'s own session relays');
+  assert.equal(call('S-make', './kit inbox add "the quote button is hidden" --kind bug').status, 0, 'a make session still files');
+});
+
+// the lead's call on I-74: a session that never ran ./kit role is the least trusted; ask is explicit
+test('a session that never ran ./kit role is refused --via-chat and --quote; one that ran ./kit role ask relays', () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (session, command) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
+  const cmd = './kit inbox add "make the totals bigger on phones" --kind feedback --source ask --via-chat --quote "make the totals bigger on phones" --relay ask';
+  for (const c of [cmd, './kit outbox answer R-20261220-01 "A" --quote "go with A for the colours"']) {
+    const r = call('S-none', c);
+    assert.equal(r.status, 2, c);
+    assert.match(r.stderr, /only the owner's own session \(\/ask\) can relay the owner's words: --via-chat and --quote are refused in a session that has not run \.\/kit role ask/);
+  }
+  const role = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'role', 'ask'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  assert.equal(role.status, 0, role.stderr);
+  assert.match(role.stdout, /^this session is ask: /);
+  assert.equal(call('S-asks', './kit role ask').status, 0);
+  assert.equal(call('S-asks', cmd).status, 0, 'a registered ask session relays');
+});
+
+test('a make, play or lead session cannot make itself ask, nor can a cycle; nobody edits the roles file', () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (session, tool_name, tool_input, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  for (const role of ['make', 'play', 'lead']) {
+    assert.equal(call(`T-${role}`, 'Bash', { command: `./kit role ${role}` }).status, 0);
+    const r = call(`T-${role}`, 'Bash', { command: './kit role ask' });
+    assert.equal(r.status, 2, role);
+    assert.match(r.stderr, new RegExp(`a ${role} session cannot become ask`));
+  }
+  assert.equal(call('T-cycle', 'Bash', { command: './kit role ask' }, { KIT_RUN: '1' }).status, 2, 'a cycle');
+  assert.equal(call('T-new', 'Write', { file_path: path.join(tmp, '.kit/state/roles.json'), content: '{}' }).status, 2);
+  assert.equal(call('T-new', 'Bash', { command: 'echo {} > .kit/state/roles.json' }).status, 2);
 });
 
 test('the lead designs the operating model and the specialists', async () => {

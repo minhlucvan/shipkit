@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
 import { chats, said } from './said.mjs';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -21,7 +21,7 @@ const lib = (n) => import(path.join(SEED, '.kit', 'lib', `${n}.mjs`));
 const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-guard-'));
+  tmp = tempDir('kit-guard-');
   put('team/config.json', '{"name":"g"}');
   put('team/rules/app.json', fs.readFileSync(path.join(SEED, '.kit/repos/code/rules.json'), 'utf8'));
   put('team/repos.json', '{"app":{"kind":"code","path":"repos/app"}}');
@@ -49,8 +49,8 @@ test('evidence caps confidence; a large bet asks the owner if it is worth explor
   assert.throws(() => bets.advance(b.id), /Worth exploring\?/);
   put('team/packs/d.md', '## The ask\nWorth exploring?\n## Problem\np\n## Evidence\n- `team/research/x.md`\n## Options\n### Yes\ny\n### No\nn\n## Recommendation\nno\n## Cost\n$30\n');
   const d = outbox.add('Worth exploring?', { kind: 'discovery', bet: b.id, pack: 'team/packs/d.md', options: ['yes', 'no'], recommend: 'no' });
-  said(`${d.id} no`);
-  await outbox.decide(d.id, 'denied', { viaChat: true, quote: `${d.id} no`, relay: 'ask', note: 'not now' });
+  said(`${d.id} no, not now`);
+  await outbox.decide(d.id, 'denied', { viaChat: true, quote: `${d.id} no, not now`, relay: 'ask', note: 'not now' });
   assert.match(agenda.build().rows.find((r) => r.what.startsWith(d.id)).cmd, /bet drop/);
   bets.drop(b.id, { reason: 'owner: not now' });
   outbox.done(d.id);
@@ -138,7 +138,7 @@ test('a project starts with a kickoff: the interview, research, directions, arch
 const PACK = '## The ask\n\nSign off.\n\n## Problem\n\nbills are split by hand\n\n## Evidence\n\n[research](../research/kickoff.md)\n\n## Options\n\n### A\n\ncalculator\n\n### B\n\nshared tab\n\n## Recommendation\n\nA\n\n## Cost\n\n$12 for milestone 1\n\n## Milestone 1\n\na calculator on your phone\n';
 const OPTIONS = ['go with A', 'go with B', 'change: <what>'];
 async function inProject(fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-kickoff-'));
+  const dir = tempDir('kit-kickoff-');
   const w = (p, s) => {
     fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
     fs.writeFileSync(path.join(dir, p), s);
@@ -216,3 +216,77 @@ test('a closed kickoff stays signed off for the gate: bet advance designed to bu
   assert.equal(bets.get(b.id).stage, 'building');
   assert.equal(kickoff.signedOff(bets.all()), true);
 }));
+
+// I-74: the owner's word is a whole message they typed, long enough to stand alone, never a piece of one
+test('a quote that is a fragment of an owner message is refused, inbox and outbox, and nothing is written', () => {
+  said('we should ship the signup page today, all three steps');
+  const add = kit('inbox', 'add', 'ship the signup page', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'ship the signup page', '--relay', 'ask');
+  assert.notEqual(add.status, 0, add.stdout);
+  assert.match(add.stderr, /is not a whole message the owner typed/);
+  assert.doesNotMatch(kit('inbox', 'list', '--all').stdout, /ship the signup page/);
+  const id = kit('outbox', 'add', 'Signup: ship it?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').stdout.match(/R-\d{8}-\d\d/)[0];
+  const ok = kit('outbox', 'approve', id, '--via-chat', '--quote', 'ship the signup page today', '--relay', 'ask');
+  assert.notEqual(ok.status, 0, ok.stdout);
+  assert.match(ok.stderr, /is not a whole message the owner typed/);
+  assert.equal(JSON.parse(kit('outbox', 'show', id).stdout).status, 'open');
+  kit('outbox', 'withdraw', id, '--note', 'test done');
+});
+
+test('a quote shorter than a sentence (3 words, 12 characters) is refused, even as a whole owner message', () => {
+  for (const words of ['ship it', 'go with A']) {
+    said(words);
+    const r = kit('inbox', 'add', words, '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', words, '--relay', 'ask');
+    assert.notEqual(r.status, 0, r.stdout);
+    assert.match(r.stderr, /too short to stand as the owner's word: at least 3 words and 12 characters/);
+  }
+  assert.doesNotMatch(kit('inbox', 'list', '--all').stdout, /\] (ship it|go with A)$/m);
+});
+
+// the lead's call on I-74: a short reply ("go", "yes") stands only as the latest message of the ask session relaying it
+function relayFrom(session, command) {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (c) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command: c } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
+  assert.equal(call('./kit role ask').status, 0);
+  const g = call(command);
+  assert.equal(g.status, 0, g.stderr);
+}
+
+test('a short quote passes when it is the whole of the owner\'s latest message in the relaying ask session', () => {
+  said('go', { session: 'ask-1' });
+  relayFrom('ask-1', './kit inbox add "go" --kind feedback --source ask --via-chat --quote "go" --relay ask');
+  const r = kit('inbox', 'add', 'go', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'go', '--relay', 'ask');
+  assert.equal(r.status, 0, r.stderr);
+  const id = kit('outbox', 'add', 'Totals: bigger again?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').stdout.match(/R-\d{8}-\d\d/)[0];
+  said('yes', { session: 'ask-1' });
+  relayFrom('ask-1', `./kit outbox approve ${id} --via-chat --quote "yes" --relay ask`);
+  const ok = kit('outbox', 'approve', id, '--via-chat', '--quote', 'yes', '--relay', 'ask');
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test('the same short text as an older message, or the latest of another session, keeps the 3-word, 12-character floor', () => {
+  said('ok', { session: 'ask-2' });
+  said('and make the totals bigger on phones', { session: 'ask-2' });
+  relayFrom('ask-2', './kit inbox add "ok" --kind feedback --source ask --via-chat --quote "ok" --relay ask');
+  const older = kit('inbox', 'add', 'ok', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'ok', '--relay', 'ask');
+  assert.notEqual(older.status, 0, older.stdout);
+  assert.match(older.stderr, /too short to stand as the owner's word: at least 3 words and 12 characters/);
+  said('fine', { session: 'other' });
+  relayFrom('ask-2', './kit inbox add "fine" --kind feedback --source ask --via-chat --quote "fine" --relay ask');
+  const other = kit('inbox', 'add', 'fine', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'fine', '--relay', 'ask');
+  assert.notEqual(other.status, 0, other.stdout);
+  assert.match(other.stderr, /too short to stand as the owner's word/);
+  assert.doesNotMatch(kit('inbox', 'list', '--all').stdout, /\] (ok|fine)$/m);
+});
+
+test('the ask path still records the owner\'s whole message, inbox and outbox (spacing at the ends trimmed)', () => {
+  said('  please make the totals bigger on phones  ');
+  const add = kit('inbox', 'add', 'please make the totals bigger on phones', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'please make the totals bigger on phones', '--relay', 'ask');
+  assert.equal(add.status, 0, add.stderr);
+  const row = JSON.parse(kit('inbox', 'list', '--all', '--json').stdout).find((r) => r.id === add.stdout.match(/I-\d{8}-\d\d/)[0]);
+  assert.equal(row.by, 'owner (chat, relayed by ask)');
+  const id = kit('outbox', 'add', 'Totals: bigger?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').stdout.match(/R-\d{8}-\d\d/)[0];
+  said('yes, the bigger totals look right');
+  const ok = kit('outbox', 'approve', id, '--via-chat', '--quote', 'yes, the bigger totals look right', '--relay', 'ask');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(kit('outbox', 'show', id).stdout).decidedBy, 'owner (chat, relayed by ask)');
+});

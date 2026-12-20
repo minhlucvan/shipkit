@@ -57,7 +57,7 @@ const HELP = `kit: the project's autonomous team kit
   kit app [restart|stop]                      start this build of every app in the background (restart: fresh ones)
   kit serve [DIR] [PORT]                      serve a folder over http (a prototype's start command)
   kit wait [--max SECONDS]                    block until there is news: the owner wrote, or another loop logged a tick
-  kit role make|play|lead                     this session's role under /lead (the guard holds the player to it)
+  kit role make|play|lead|ask                 this session's role (the guard holds it; only ask relays the owner's words)
   kit loop status                             each loop's last tick, to see one that went quiet
   kit browse "STEP" ... [--out team/judge/B-..]   drive Chrome as a user: goto, click, type, shot, pdf, size, offline
   kit lock NAME -- COMMAND                    run COMMAND while holding a shared test resource
@@ -134,6 +134,7 @@ async function main() {
       console.error(`kit: could not read session spend: ${e.message}`);
     }
   }
+  if (f.viaChat || 'quote' in f) outbox.mayRelay(); // I-74: the owner's words, relayed only by the owner's own session
   switch (cmd) {
     case 'agenda': {
       const a = agenda.build({ loop: str(f.loop) || '' });
@@ -435,8 +436,8 @@ async function main() {
     }
     case 'role': {
       // the guard records this session's role when it sees this command; here, say what the role may do
-      const roles = { make: 'make: research, design, build and fix; never score the product', play: 'play: you are the player. You see the product through the browser and ./kit; repos/, team/design/, team/research/ and git are closed to you, and you write only evidence under team/judge/', lead: 'lead: run make and play, read them, steer; build and score nothing yourself' };
-      if (!roles[sub]) throw new Error('kit role make|play|lead');
+      const roles = { make: 'make: research, design, build and fix; never score the product', play: 'play: you are the player. You see the product through the browser and ./kit; repos/, team/design/, team/research/ and git are closed to you, and you write only evidence under team/judge/', lead: 'lead: run make and play, read them, steer; build and score nothing yourself', ask: "ask: the owner's own session; you carry their words to the team and may relay them (--via-chat)" };
+      if (!roles[sub]) throw new Error('kit role make|play|lead|ask');
       return console.log(`this session is ${roles[sub]}`);
     }
     case 'wait': {
@@ -500,8 +501,8 @@ async function main() {
         process.exitCode = bad ? 2 : 0;
         return;
       }
-      const many = num(f.cycles) > 1;
-      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) })];
+      const many = num(f.cycles) > 1 && !f.dryRun;
+      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget), cycles: num(f.cycles) })];
       const out = runner.report(rs, { many });
       console.log(out.text);
       process.exitCode = out.code;
