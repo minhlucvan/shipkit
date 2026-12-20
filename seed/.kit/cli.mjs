@@ -435,9 +435,11 @@ async function main() {
       return console.log(Object.entries(m).map(([k, v]) => `${k.padEnd(11)} ${v}`).join('\n') + '\n(team/config.json "models": the lead passes these as the model when it starts each session and subagent)');
     }
     case 'role': {
-      // the guard records this session's role when it sees this command; here, say what the role may do
+      // the guard records the role when it sees this command, before it runs; say what it may do, or that none is (I-86)
       const roles = { make: 'make: research, design, build and fix; never score the product', play: 'play: you are the player. You see the product through the browser and ./kit; repos/, team/design/, team/research/ and git are closed to you, and you write only evidence under team/judge/', lead: 'lead: run make and play, read them, steer; build and score nothing yourself', ask: "ask: the owner's own session; you carry their words to the team and may relay them (--via-chat)" };
-      if (!roles[sub]) throw new Error('kit role make|play|lead|ask');
+      if (sub && !roles[sub]) throw new Error('kit role make|play|lead|ask');
+      const had = (() => { try { return Object.values(JSON.parse(fs.readFileSync(path.join(root(), '.kit', 'state', 'roles.json'), 'utf8'))); } catch { return []; } })();
+      if (!sub || !had.includes(sub)) return console.log(!sub && had.length ? `registered here: ${[...new Set(had)].join(', ')}` : `none is registered: no session in this folder ${sub ? `registered as ${sub}` : 'has a role'} (the kit guard records one when a Claude Code session here runs ./kit role make|play|lead|ask)`);
       return console.log(`this session is ${roles[sub]}`);
     }
     case 'wait': {
@@ -510,6 +512,7 @@ async function main() {
     }
     case undefined:
     case 'help':
+    case '-h':
     case '--help':
       return console.log(HELP);
   }
