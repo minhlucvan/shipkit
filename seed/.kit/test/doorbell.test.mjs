@@ -563,16 +563,18 @@ test('at #turn the items marked new come first', async () => {
 
 // Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
 // each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row).
-async function stuckProject(fn) {
+async function stuckProject(fn, { loops = ['make'] } = {}) {
   const { execFileSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
   fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'a\nb\nc\nd\ne\nf\ng\nh\n');
-  const log = (note) => execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', note, '--done', 'quiet'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
-  log('Could not trim CLAUDE.md: the edit was refused.');
-  log('Still could not trim CLAUDE.md. Nothing changed.');
+  const log = (note, loop) => execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', note, '--done', 'quiet', '--loop', loop], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  for (const loop of loops) {
+    log('Could not trim CLAUDE.md: the edit was refused.', loop);
+    log('Still could not trim CLAUDE.md. Nothing changed.', loop);
+  }
   process.env.KIT_ROOT = dir;
   try {
     const brief = await import('../lib/brief.mjs');
@@ -593,19 +595,6 @@ test('stuck, and nothing changed: kit run still refuses, and says so', () => stu
   assert.equal((await run.run()).ran, false, 'still stuck');
 }));
 
-test('stuck, then the owner says something in /ask: kit run starts a cycle, and banner and brief agree', () => stuckProject(async (dir) => {
-  const run = await import('../lib/run.mjs');
-  const inbox = await import('../lib/inbox.mjs');
-  const brief = await import('../lib/brief.mjs');
-  const packs = await import('../lib/packs.mjs');
-  inbox.add('raise the cap to 20 lines', { kind: 'feedback' });
-  assert.doesNotMatch(brief.render(brief.build()), /stuck/, 'the owner has answered: the brief no longer says stuck');
-  assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /The team is stuck/);
-  const r = await run.run();
-  assert.equal(r.ran, true, r.reason);
-  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'the cycle started');
-}));
-
 test('stuck, then the cause is fixed (the agenda top changed): kit run starts a cycle, and banner and brief agree after', () => stuckProject(async (dir) => {
   const run = await import('../lib/run.mjs');
   const brief = await import('../lib/brief.mjs');
@@ -617,6 +606,39 @@ test('stuck, then the cause is fixed (the agenda top changed): kit run starts a 
   assert.doesNotMatch(brief.render(brief.build()), /stuck/);
   assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /The team is stuck/);
 }));
+
+// Only the owner's proven word ends it (the owner's quote, checked as outbox decisions are): agents write the inbox
+// and close outbox items all the time, and a source label is only a label.
+test('stuck: a lead steer, a play finding, an unlabelled entry, --source ask without proof and an agent closing an outbox item leave it stuck', () => stuckProject(async (dir) => {
+  const { execFileSync } = await import('node:child_process');
+  const run = await import('../lib/run.mjs');
+  const inbox = await import('../lib/inbox.mjs');
+  const outbox = await import('../lib/outbox.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  kit('inbox', 'add', 'make: trim CLAUDE.md first', '--kind', 'feedback', '--source', 'lead');
+  inbox.add('the banner is hard to read at 375', { kind: 'bug', source: 'play', for: 'play' });
+  kit('inbox', 'add', 'an agent note with no source', '--kind', 'idea');
+  assert.equal(inbox.all().at(-1).source, 'agent', 'an unlabelled entry is not the owner\'s');
+  kit('inbox', 'add', 'raise the cap to 20 lines', '--kind', 'feedback', '--source', 'ask');
+  const r = outbox.add('Pick a font', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  outbox.done(r.id, { note: 'closed by the loop' });
+  assert.match(brief.render(brief.build()), /Loop is stuck/);
+  assert.equal((await run.run()).ran, false, 'still stuck');
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+}));
+
+test('two loops stuck: make\'s top changes, so make ends and play stays stuck; then play ends too, and both stay ended', () => stuckProject(async () => {
+  const ledger = await import('../lib/ledger.mjs');
+  assert.equal(ledger.stuck({ loop: 'make' })?.loop, 'make');
+  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play');
+  assert.equal(ledger.stuck({ loop: 'make', top: { what: 'other work' } }), null, 'make: the cause was fixed');
+  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play', 'play is still stuck: make\'s top says nothing about it');
+  assert.equal(ledger.stuck()?.loop, 'play');
+  assert.equal(ledger.stuck({ loop: 'play', top: { what: 'other play work' } }), null);
+  assert.equal(ledger.stuck({ loop: 'make' }), null, 'make stays ended: play\'s ending did not overwrite it');
+  assert.equal(ledger.stuck(), null);
+}, { loops: ['make', 'play'] }));
 
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
