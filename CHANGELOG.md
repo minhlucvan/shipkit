@@ -2,6 +2,13 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.1 (2026-12-20)
+
+- **Fixed: a cost row now shows every token it was priced from.** The tokens in each `team/ledger/cost.jsonl` row
+  left out work done by sub-agents, while its dollar figure counted it, so anything re-pricing a row from its tokens
+  (a bench, a check) came out too low. The dollars were right; now the tokens match them.
+- From `--update`: nothing to do.
+
 ## 2.9.0 (2026-12-20)
 
 - **A doorbell.** One desktop notification when something waits for you, worded for what it wants: "Ready to
