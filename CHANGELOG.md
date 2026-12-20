@@ -2,6 +2,17 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.12 (2026-12-20)
+
+- **A passing error no longer stops your team for the night.** After a failed run, `kit run` tries again on its own:
+  an hour later, then after 2 and 4 hours, then every 8. A try that works carries on quietly; one that fails doesn't
+  tell you again. A driver that keeps failing costs about 6 runs a day and one notice. While it's stopped, the portal
+  shows it under "Waiting for you" with the time of the next try. `./kit run --retry` still tries at once.
+- **A stuck team says so to cron.** When a run leaves the team stuck, it prints "stopped: the team is stuck" and exits
+  non-zero, the first time too.
+- **Saying you worked isn't work.** A cycle that logs a stage but changes nothing now counts as idle, so it goes stuck
+  after two cycles instead of spending every cycle you gave it. Commit what you made: uncommitted work doesn't count.
+
 ## 2.9.11 (2026-12-20)
 
 - **A failed run stops costing you on every call.** When a headless run fails (an empty provider balance, a judge
