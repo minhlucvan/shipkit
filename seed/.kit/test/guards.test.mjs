@@ -455,9 +455,27 @@ test('only the owner\'s own session relays the owner\'s words: make, play, lead,
       assert.match(r.stderr, /only the owner's own session \(\/ask\) can relay the owner's words/);
     }
   }
+  assert.equal(call('S-ask', './kit role ask').status, 0, 'the ask skill registers its role');
   for (const env of [{ KIT_WORKER: 'w1' }, { KIT_RUN: '1' }]) assert.equal(call('S-ask', relay[0], env).status, 2, JSON.stringify(env));
   assert.equal(call('S-ask', relay[0]).status, 0, 'the owner\'s own session relays');
   assert.equal(call('S-make', './kit inbox add "the quote button is hidden" --kind bug').status, 0, 'a make session still files');
+});
+
+// the lead's call on I-74: a session that never ran ./kit role is the least trusted; ask is explicit
+test('a session that never ran ./kit role is refused --via-chat and --quote; one that ran ./kit role ask relays', () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (session, command) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
+  const cmd = './kit inbox add "make the totals bigger on phones" --kind feedback --source ask --via-chat --quote "make the totals bigger on phones" --relay ask';
+  for (const c of [cmd, './kit outbox answer R-20261220-01 "A" --quote "go with A for the colours"']) {
+    const r = call('S-none', c);
+    assert.equal(r.status, 2, c);
+    assert.match(r.stderr, /only the owner's own session \(\/ask\) can relay the owner's words: --via-chat and --quote are refused in a session that has not run \.\/kit role ask/);
+  }
+  const role = spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), 'role', 'ask'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  assert.equal(role.status, 0, role.stderr);
+  assert.match(role.stdout, /^this session is ask: /);
+  assert.equal(call('S-asks', './kit role ask').status, 0);
+  assert.equal(call('S-asks', cmd).status, 0, 'a registered ask session relays');
 });
 
 test('the lead designs the operating model and the specialists', async () => {
