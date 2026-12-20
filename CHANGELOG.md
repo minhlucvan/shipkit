@@ -2,6 +2,20 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.3 (2026-12-20)
+
+- **A release reaches you only through `kit deliver`.** `outbox add --kind release` takes the same check as
+  `kit deliver`, and is refused for a bet that does not exist. "The judge played it first" appears only when the
+  judge's product pass is recorded; otherwise the bell says "Reviewed and checked".
+- **A provider failure is told, not silent.** When a headless run fails (for example an empty account at the model
+  provider), the bell rings once and the portal's banner says headless runs stopped and what to do. `kit brief`
+  says so too, also while interactive cycles keep working. The stop clears when a run works, or when you change the
+  setup that failed.
+- **The stop banner reads well on a phone, in dark mode too**, and "the team is working" is hidden while stopped.
+- **A notification names what is new**, and new items carry a "new" mark in the portal. `kit run --dry-run` never
+  rings. `kit scorecard` writes its lessons in words.
+- From `--update`: nothing to do.
+
 ## 2.9.2 (2026-12-20)
 
 - **The doorbell rings once per cycle.** Everything filed in a cycle is told in one notification at its end

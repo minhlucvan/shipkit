@@ -1,6 +1,6 @@
 {
   "name": "shipkit",
-  "version": "2.9.2",
+  "version": "2.9.3",
   "description": "An autonomous product team in a folder: you bring the idea and the taste, a team of Claude agents builds it, plays it like your hardest user, and brings you finished work.",
   "license": "MIT",
   "repository": "github:minhlucvan/shipkit",
