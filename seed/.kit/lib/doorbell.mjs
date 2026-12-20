@@ -70,28 +70,43 @@ export function stopState() {
 
 const PROVIDER = /\b40[12]\b|insufficient|balance|credit|quota|billing|unauthori[sz]ed|api key|rate.?limit|overloaded/i;
 
-/** A headless run that failed stops headless runs on its driver (the agent and model, or command, `kit run` used)
- * until a run on that same driver works. `kit run` calls this after each run: with the run's output when it
- * failed, with null when it worked. An interactive loop log clears nothing: it says nothing about the provider. */
+/** A headless run that failed stops headless runs while its driver (the agent and model, or command, `kit run` used)
+ * is still the configured one. `kit run` calls this after each run: with the run's output when it failed, with null
+ * when it worked, which clears it (a run that works is a run on the configured driver). An interactive loop log
+ * clears nothing: it says nothing about the provider. */
 export function runFailed(output, driver) {
   const state = read();
   let failed = state.failed;
   if (output != null) {
     const line = String(output).trim().split('\n').filter(Boolean).at(-1) || 'no output';
     failed = { line: line.slice(0, 160), driver, day: localDate(), cycles: ledger.cycles().length };
-  } else if (failed?.driver === driver) failed = undefined;
+  } else failed = undefined;
   fs.mkdirSync(path.dirname(STATE()), { recursive: true });
   fs.writeFileSync(STATE(), JSON.stringify({ ...state, failed }));
 }
 
+/** What a headless run runs on, as far as the kit knows: the agent and its model, or the command and its script,
+ * and the provider's host when the environment points the agent elsewhere (ANTHROPIC_BASE_URL). */
+export function driver(a) {
+  const base = (s) => String(s).split(/[\\/]/).pop();
+  const what = a.name === 'command' ? [a.cmd, ...(a.args || [])].map(base).join(' ') : [a.cmd || a.name, a.model].filter(Boolean).join(' ');
+  let host = '';
+  try {
+    host = a.name !== 'command' && process.env.ANTHROPIC_BASE_URL ? ` (${new URL(process.env.ANTHROPIC_BASE_URL).host})` : '';
+  } catch {}
+  return `${what}${host}`;
+}
+
 /** Every stop now, as the agenda's P0 rows see them: each protected file with an uncommitted edit (keyed by its
- * file), headless runs that failed (keyed by driver and reason), then today's budget. `next` ends the
+ * file), headless runs that failed on the configured driver (keyed by driver and reason), then today's budget. `next` ends the
  * notification, `how` the banner. `halts`: nothing is working. A failed headless run halts the team only while no
  * cycle has been logged since it; after that interactive sessions are working, and only headless runs are stopped. */
 export function stops() {
   const resume = 'It starts again when you commit or revert it.';
   const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}`, halts: true }));
-  const f = read().failed;
+  const was = read().failed;
+  // once the configuration names another driver, the old failure is about a driver no run uses
+  const f = was?.driver === driver(config().agent || {}) ? was : undefined;
   const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
   const failed = f && { why: `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0) };
   const budget = stopState();

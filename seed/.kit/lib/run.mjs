@@ -4,8 +4,11 @@
 // Adapters: `claude` (reads --output-format json: total_cost_usd, usage, duration_ms, session_id) and `command`
 // (any other CLI, e.g. `codex exec`: only wall-clock minutes are known, so usd is logged as 0 and the note says so).
 import { spawn } from 'node:child_process';
+import { driver, runFailed } from './doorbell.mjs';
 import * as ledger from './ledger.mjs';
 import { config, root, usd } from './store.mjs';
+
+export { driver };
 
 export const PROMPT =
   'Run one cycle of this project loop: read .claude/skills/cycle/SKILL.md and follow it exactly. Nobody will answer questions during this run.';
@@ -131,21 +134,9 @@ export async function run({ dryRun = false, budget } = {}) {
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
-  // a failed run stops headless runs on its driver until a run on that driver works
-  (await import('./doorbell.mjs')).runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
+  // a failed run stops headless runs while its driver is the configured one, until a run works
+  runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
   return { ran: true, ...r, told: await told() };
-}
-
-/** What a headless run runs on, as far as the kit knows: the agent and its model, or the command and its script,
- * and the provider's host when the environment points the agent elsewhere (ANTHROPIC_BASE_URL). */
-export function driver(a) {
-  const base = (s) => String(s).split(/[\\/]/).pop();
-  const what = a.name === 'command' ? [a.cmd, ...(a.args || [])].map(base).join(' ') : [a.cmd || a.name, a.model].filter(Boolean).join(' ');
-  let host = '';
-  try {
-    host = a.name !== 'command' && process.env.ANTHROPIC_BASE_URL ? ` (${new URL(process.env.ANTHROPIC_BASE_URL).host})` : '';
-  } catch {}
-  return `${what}${host}`;
 }
 
 /** Bill a cycle to the bet it worked on, when its log names exactly one; otherwise to the loop itself. */
