@@ -98,3 +98,52 @@ test('no stack commands is said out loud, not passed silently', async () => {
   assert.equal(r.ok, null);
   assert.match(r.note, /were not run/);
 });
+
+test('kit test --repo R runs exactly the test command its rules declare, and nothing else (I-54)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit/cli.mjs'), 'test', ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const rulesFile = at('team/rules.json');
+  const saved = fs.readFileSync(rulesFile, 'utf8');
+  const withCommands = (commands) => fs.writeFileSync(rulesFile, JSON.stringify({ ...JSON.parse(saved), commands }));
+  put('app/lint.mjs', "import fs from 'node:fs';\nfs.writeFileSync('linted', 'yes');\n");
+  put('app/run.test.mjs', "import fs from 'node:fs';\nif (fs.existsSync('red')) { console.log('1 failing: adds'); process.exit(1); }\nconsole.log('ok 1 adds');\n");
+  const smuggled = ['pwned', 'pwned2', 'pwned3'].map((f) => path.join(tmp, f));
+  try {
+    // no test command declared: refused, and the other commands are not run in its place
+    withCommands(['node app/lint.mjs']);
+    let r = kit('--repo', 'app');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /no test command[\s\S]*team\/rules\/app\.json/);
+    assert.equal(fs.existsSync(path.join(tmp, 'repos/app/linted')), false, 'lint was not run');
+    withCommands(['node app/lint.mjs', 'node app/run.test.mjs']);
+    // green and red exit codes pass through, with the output; only the test command runs, in the repo's folder
+    r = kit('--repo', 'app');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /ok 1 adds/);
+    assert.equal(fs.existsSync(path.join(tmp, 'repos/app/linted')), false, 'only the test command runs');
+    fs.writeFileSync(path.join(tmp, 'repos/app/red'), '');
+    r = kit('--repo', 'app');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /1 failing: adds/);
+    fs.rmSync(path.join(tmp, 'repos/app/red'));
+    // refused: an unknown repo, no repo, and anything extra (arguments, flags, a command smuggled in)
+    assert.match(kit('--repo', 'nope').stderr, /no repo "nope"/);
+    assert.match(kit().stderr, /--repo/);
+    for (const extra of [
+      ['--repo', 'app', 'app/run.test.mjs'],
+      ['--repo', 'app', '--grep', 'adds'],
+      ['--repo', 'app', '--', 'touch', smuggled[0]],
+      ['--repo', `app; touch ${smuggled[1]}`],
+      ['--repo', 'app', `; touch ${smuggled[2]}`],
+      ['--repo', 'app', '--repo', 'app'],
+    ]) {
+      r = kit(...extra);
+      assert.notEqual(r.status, 0, `${extra.join(' ')} was run: ${r.stdout}`);
+      assert.match(r.stderr, /kit test|no repo/, extra.join(' '));
+      assert.doesNotMatch(r.stdout, /ok 1 adds/, `${extra.join(' ')} ran the tests anyway`);
+    }
+    for (const f of smuggled) assert.equal(fs.existsSync(f), false, `${f}: a smuggled command ran`);
+  } finally {
+    fs.writeFileSync(rulesFile, saved);
+  }
+});
