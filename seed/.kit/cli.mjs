@@ -494,6 +494,12 @@ async function main() {
       return;
     }
     case 'run': {
+      const bad = runner.badArgs(f, [sub, ...rest]);
+      if (bad || f.help) {
+        console.log([bad, runner.USAGE].filter(Boolean).join('\n'));
+        process.exitCode = bad ? 2 : 0;
+        return;
+      }
       const many = num(f.cycles) > 1;
       const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) })];
       const out = runner.report(rs, { many });

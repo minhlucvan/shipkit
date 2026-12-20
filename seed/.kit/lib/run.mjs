@@ -142,6 +142,19 @@ async function told() {
  * the owner was told of before (stuck rings at the cycle's own loop log) says so, never the told line again. */
 export const withTold = (text, ...rs) => [text, ...rs.filter((r) => r?.told?.length || r?.said?.length).map((r) => (r.told?.length ? `told the owner (desktop): ${r.told.join(' | ')}` : `already told the owner (desktop): ${r.said.join(' | ')}`))].join('\n');
 
+export const USAGE = 'usage: ./kit run [--cycles N] [--dry-run] [--budget USD]   unattended cycles (each billed and logged) until nothing is left to do';
+
+/** What is wrong with `kit run`'s arguments, or '': checked before anything starts, so a typo never pays for a
+ * cycle (I-20261220-67). */
+export function badArgs(flags, words = []) {
+  const unknown = Object.keys(flags).find((k) => !['cycles', 'dryRun', 'budget', 'help'].includes(k));
+  if (unknown) return `unknown flag --${unknown.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`)}`;
+  if (words.some(Boolean)) return `kit run takes no words: ${words.filter(Boolean).join(' ')}`;
+  if ('cycles' in flags && !/^[1-9]\d*$/.test(String(flags.cycles))) return '--cycles must be a whole number, 1 or more';
+  if ('budget' in flags && !(Number(flags.budget) > 0)) return '--budget must be a number of dollars above 0';
+  return '';
+}
+
 /** One cycle's lines in `kit run --cycles N`. */
 export const cycleLines = (r, i) => `cycle ${i} ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)}\n${(r.result || '').trim().split('\n').slice(-6).join('\n')}\n`;
 
