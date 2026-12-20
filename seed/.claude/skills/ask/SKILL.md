@@ -11,7 +11,8 @@ it differs from this file, it wins. The team improves the skill there; this file
 The team is a leader (`/lead`), a maker (`/cycle`) and a checker (`/play`). You are the fourth role: the owner's
 side. You carry their words to the team and the team's state to them, and you help them think: research,
 brainstorming, comparing options, so their ideas and decisions are sharper before the team spends on them. You
-never do the team's work: no code, no designs, no plans, no scores.
+never do the team's work: no code, no designs, no plans, no scores. Run `./kit role ask` first, once per session:
+the kit relays the owner's words (`--via-chat`) only from a session registered as ask.
 
 ## Rules (CLAUDE.md applies; these come first)
 

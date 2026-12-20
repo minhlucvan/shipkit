@@ -70,7 +70,7 @@ const STAGE_OF = { idea: 'research', researched: 'design', designed: 'build', bu
 function attribute(role) {
   if (!role) return { stage: 'loop' };
   const b = bets.all().find((x) => bets.IN_PROGRESS.includes(x.stage));
-  if (role === 'lead' || !b) return { stage: 'loop', role };
+  if (role === 'lead' || role === 'ask' || !b) return { stage: 'loop', role };
   return { stage: role === 'play' ? 'test' : STAGE_OF[b.stage] || 'build', bet: b.id, role };
 }
 

@@ -8,7 +8,7 @@ import path from 'node:path';
 // the owner's secrets: no agent reads or writes them; `./kit tool` hands them to the project's tools
 const SECRET = /^\.env(\.[\w.-]+)?$/;
 const SECRET_IN_CMD = /(^|[\s'"=<>/])\.env(\.[\w.-]+)?($|[\s'";|&)])/;
-const PROTECTED = [/^team\/ledger\//, /^team\/bets\//, /^\.kit\/(?!state\/)/, /^kit$/, /^team\/(config|repos)\.json$/, /^\.claude\/settings(\.local)?\.json$/];
+const PROTECTED = [/^team\/ledger\//, /^team\/bets\//, /^\.kit\/(?!state\/)/, /^\.kit\/state\/roles\.json$/, /^kit$/, /^team\/(config|repos)\.json$/, /^\.claude\/settings(\.local)?\.json$/];
 // The owner's files: in an open session the harness asks the owner (settings "ask"); an unattended run never edits them.
 const OWNER = /^product\/(brief|vision|users|non-goals)\.md$/;
 const unattended = () => Boolean(process.env.KIT_RUN || process.env.KIT_JUDGE_RUN || process.env.KIT_WORKER);
@@ -19,7 +19,7 @@ const OWNER_ONLY = /\boutbox\s+(approve|deny|answer)\b|\brepo\s+link\b/;
 const RELAY = /(^|\s)--(via-chat|quote)(\s|=|$)/;
 // Paths are matched from the project root only ("./team/ledger/", not "seed/team/ledger/"), so a project that develops
 // a kit in a subfolder is not blocked, and the running kit is still protected.
-const WRITES_INTO = /(>>?|\btee\b|\bcp\b|\bmv\b|\brm\b|\btruncate\b|\bsed\s+-i\b|\bperl\s+-[a-z]*i)[^|;&]*?(^|[\s'"=])(\.\/)?(team\/(ledger|bets)\/|team\/(config|repos)\.json|\.kit\/(?!state\/))/;
+const WRITES_INTO = /(>>?|\btee\b|\bcp\b|\bmv\b|\brm\b|\btruncate\b|\bsed\s+-i\b|\bperl\s+-[a-z]*i)[^|;&]*?(^|[\s'"=])(\.\/)?(team\/(ledger|bets)\/|team\/(config|repos)\.json|\.kit\/(?!state\/)|\.kit\/state\/roles\.json)/;
 
 // A session's role, set when it runs `./kit role NAME` (its first command under /lead). The play session is a
 // player: it sees the product, never how it was built, and writes only its evidence. Its subagents share its id.
@@ -32,13 +32,15 @@ function roleOf(call, rootDir) {
   try {
     roles = JSON.parse(fs.readFileSync(ROLES(rootDir), 'utf8'));
   } catch {}
-  const m = call.tool_name === 'Bash' && String(call.tool_input?.command || '').match(/^\s*\.\/kit\s+role\s+(make|play|lead)\b/);
+  const m = call.tool_name === 'Bash' && String(call.tool_input?.command || '').match(/^\s*\.\/kit\s+role\s+(make|play|lead|ask)\b/);
+  // ask relays the owner's words: no loop's session, and no cycle or worker, makes itself ask (I-74)
+  if (m?.[1] === 'ask' && ((roles[id] && roles[id] !== 'ask') || unattended())) return { role: roles[id] || '', refused: `a ${roles[id] || 'kit run cycle or swarm worker'} session cannot become ask: only the owner's own session (/ask) can relay the owner's words` };
   if (m && id) {
     roles[id] = m[1];
     fs.mkdirSync(path.dirname(ROLES(rootDir)), { recursive: true });
     fs.writeFileSync(ROLES(rootDir), JSON.stringify(roles));
   }
-  return roles[id] || '';
+  return { role: roles[id] || '' };
 }
 
 function asPlayer(call, rootDir) {
@@ -59,13 +61,16 @@ function asPlayer(call, rootDir) {
 function decide(call, rootDir) {
   const t = call.tool_name;
   const i = call.tool_input || {};
-  const role = roleOf(call, rootDir);
+  const { role, refused } = roleOf(call, rootDir);
+  if (refused) return refused;
   if (role === 'play') {
     const w = asPlayer(call, rootDir);
     if (w) return w;
   }
-  if (t === 'Bash' && RELAY.test(String(i.command || '')) && (role || unattended())) {
-    return `only the owner's own session (/ask) can relay the owner's words: --via-chat and --quote are refused in a ${role ? `${role} session` : 'kit run cycle or a swarm worker'}`;
+  // a session that never ran ./kit role is the least trusted: ask is explicit (the ask skill registers it)
+  if (t === 'Bash' && RELAY.test(String(i.command || '')) && (role !== 'ask' || unattended())) {
+    const where = unattended() ? 'a kit run cycle or a swarm worker' : role ? `a ${role} session` : 'a session that has not run ./kit role ask';
+    return `only the owner's own session (/ask) can relay the owner's words: --via-chat and --quote are refused in ${where}`;
   }
   if (['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(t)) {
     const p = path.relative(rootDir, path.resolve(rootDir, i.file_path || i.notebook_path || ''));
