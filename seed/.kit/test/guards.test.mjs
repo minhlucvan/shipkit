@@ -149,18 +149,23 @@ test('browse --out: an absolute path is that path; a relative one is under the p
 
 // RC1 2.9.5 soak: on a busy machine Chrome took longer than the 10 s browse waited, and kit check went red for no
 // code reason. A stand-in for the Chrome binary: it opens its debugging port after `delay` ms (never, when -1) and
-// answers the DevTools protocol just enough for an `eval` step (a bare WebSocket over node:http).
-const fakeChrome = (name, delay) => {
+// answers the DevTools protocol just enough for an `eval` step (a bare WebSocket over node:http). It exits when its
+// client disconnects, as a Chrome closed by its last client would, so no call meets a previous call's Chrome.
+// `mode`: 'mute' accepts the socket and never answers a command; 'deaf' never completes the socket's handshake.
+const fakeChrome = (name, delay, mode = '') => {
   const p = path.join(tmp, `${name}.cjs`);
   fs.writeFileSync(p, `#!${process.execPath}
 const http = require('http');
 const crypto = require('crypto');
 const port = Number((process.argv.find((a) => a.startsWith('--remote-debugging-port=')) || '').split('=')[1]);
 const delay = ${delay};
+const mode = ${JSON.stringify(mode)};
 if (delay < 0) setInterval(() => {}, 1000);
 else setTimeout(() => {
   const s = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify([{ type: 'page', webSocketDebuggerUrl: 'ws://127.0.0.1:' + port + '/page' }])); });
   s.on('upgrade', (q, sock) => {
+    sock.on('close', () => process.exit(0));
+    if (mode === 'deaf') return;
     const accept = crypto.createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     sock.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
     sock.on('error', () => {});
@@ -178,7 +183,7 @@ else setTimeout(() => {
         const body = Buffer.from(buf.subarray(at + 4, at + 4 + len)).map((b, i) => b ^ mask[i % 4]);
         buf = buf.subarray(at + 4 + len);
         if (op === 8) return sock.end();
-        if (op !== 1) continue;
+        if (op !== 1 || mode === 'mute') continue;
         const m = JSON.parse(body.toString());
         const out = Buffer.from(JSON.stringify({ id: m.id, result: m.method === 'Runtime.evaluate' ? { result: { value: 2 } } : {} }));
         sock.write(Buffer.concat([Buffer.from(out.length < 126 ? [0x81, out.length] : [0x81, 126, out.length >> 8, out.length & 255]), out]));
@@ -190,8 +195,29 @@ else setTimeout(() => {
 `, { mode: 0o755 });
   return p;
 };
-// the ceiling is 60 s; only under the test runner KIT_CHROME_WAIT_S scales it down, so the suite does not wait a minute
-const browseWith = (chromeBin, waitS, ...steps) => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', ...steps], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: String(waitS) } });
+// the ceilings are 60 s to start and 30 s a step; only under the test runner KIT_CHROME_WAIT_S and KIT_CHROME_STEP_S
+// scale them down, so the suite does not wait a minute. The spawn's own limit means no browse can hang the suite.
+const browseWith = (chromeBin, waitS, ...steps) => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', ...steps], { cwd: tmp, encoding: 'utf8', timeout: 60000, env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: String(waitS), KIT_CHROME_STEP_S: '2' } });
+
+// I-20261220-78: once Chrome had started, a step had no limit, so a stuck browser hung kit check and the judge
+test('a Chrome that stops answering: a named state at the step limit, the browser and not the code, no retry', () => {
+  for (const [mode, step] of [['mute', 'eval 1\\+1'], ['deaf', 'connecting']]) {
+    const t0 = Date.now();
+    const r = browseWith(fakeChrome(`${mode}-chrome`, 0, mode), 4, 'eval 1+1');
+    assert.equal(r.signal, null, `${mode}: browse ended on its own, not at the spawn's limit`);
+    assert.notEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout + r.stderr, new RegExp(`Chrome stopped answering after 2 s \\(${step}\\): the machine is busy, or Chrome is stuck`), `${mode}: ${r.stdout}${r.stderr}`);
+    assert.ok(Date.now() - t0 < 15000, `${mode}: it gave up at the step limit`);
+  }
+});
+
+test('kit replay reports a Chrome that stopped answering as its own finding, a failure that is not the code', async () => {
+  const { render, browserFinding } = await lib('replay');
+  const why = 'Chrome stopped answering after 30 s (goto http://localhost:4200): the machine is busy, or Chrome is stuck';
+  assert.equal(browserFinding(Object.assign(new Error(why), { browserStuck: true })), why, 'a browser finding, as a Chrome that did not start is');
+  assert.equal(browserFinding(new Error('nothing matches #total')), '', 'a step that failed in the app is not one');
+  assert.equal(render({ ok: false, browser: why, results: [] }), `FAIL browser: ${why}. Not a failure of the app or a journey: nothing was played.`);
+});
 
 test('a slow Chrome: browse waits for it, says so once while waiting, and reports how long it took', () => {
   const r = browseWith(fakeChrome('slow-chrome', 1500), 4, 'eval 1+1');
