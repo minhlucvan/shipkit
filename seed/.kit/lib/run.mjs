@@ -131,8 +131,21 @@ export async function run({ dryRun = false, budget } = {}) {
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
-  (await import('./doorbell.mjs')).runFailed(r.ok ? null : r.result || `exit ${r.exit}`); // a failed run stops the loop until one works
+  // a failed run stops headless runs on its driver until a run on that driver works
+  (await import('./doorbell.mjs')).runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
   return { ran: true, ...r, told: await told() };
+}
+
+/** What a headless run runs on, as far as the kit knows: the agent and its model, or the command and its script,
+ * and the provider's host when the environment points the agent elsewhere (ANTHROPIC_BASE_URL). */
+export function driver(a) {
+  const base = (s) => String(s).split(/[\\/]/).pop();
+  const what = a.name === 'command' ? [a.cmd, ...(a.args || [])].map(base).join(' ') : [a.cmd || a.name, a.model].filter(Boolean).join(' ');
+  let host = '';
+  try {
+    host = a.name !== 'command' && process.env.ANTHROPIC_BASE_URL ? ` (${new URL(process.env.ANTHROPIC_BASE_URL).host})` : '';
+  } catch {}
+  return `${what}${host}`;
 }
 
 /** Bill a cycle to the bet it worked on, when its log names exactly one; otherwise to the loop itself. */

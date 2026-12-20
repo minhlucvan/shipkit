@@ -49,7 +49,7 @@ export function ring({ items = [], stopped = null, rung = [] } = {}) {
   const stop = stopped && !rung.includes(stopKey(stopped)) ? stopped : null;
   const keys = [...fresh.map((r) => r.id), ...(stop ? [stopKey(stop)] : [])];
   if (!keys.length) return null;
-  const halt = stop ? `The team stopped: ${stop.why}. ${stop.next}` : '';
+  const halt = stop ? `${stop.say || 'The team stopped'}: ${stop.why}. ${stop.next}` : '';
   if (!fresh.length) return { say: halt, land: '#banner', keys };
   const trim = (t) => (t.length <= 40 ? t : `${t.slice(0, 40).replace(/\s+\S*$/, '')}…`);
   const named = (w) => fresh.filter((r) => kind(r)[0] === w).map((r) => trim(r.title));
@@ -70,26 +70,32 @@ export function stopState() {
 
 const PROVIDER = /\b40[12]\b|insufficient|balance|credit|quota|billing|unauthori[sz]ed|api key|rate.?limit|overloaded/i;
 
-/** A run that failed stops the loop until one works: remember why (`kit run` calls this with the run's last output
- * line, or with nothing to clear it). */
-export function runFailed(output) {
+/** A headless run that failed stops headless runs on its driver (the agent and model, or command, `kit run` used)
+ * until a run on that same driver works. `kit run` calls this after each run: with the run's output when it
+ * failed, with null when it worked. An interactive loop log clears nothing: it says nothing about the provider. */
+export function runFailed(output, driver) {
   const state = read();
-  const line = output == null ? null : String(output).trim().split('\n').filter(Boolean).at(-1) || 'no output';
-  const next = { ...state, failed: line == null ? undefined : { line: line.slice(0, 160), day: localDate() } };
+  let failed = state.failed;
+  if (output != null) {
+    const line = String(output).trim().split('\n').filter(Boolean).at(-1) || 'no output';
+    failed = { line: line.slice(0, 160), driver, day: localDate(), cycles: ledger.cycles().length };
+  } else if (failed?.driver === driver) failed = undefined;
   fs.mkdirSync(path.dirname(STATE()), { recursive: true });
-  fs.writeFileSync(STATE(), JSON.stringify(next));
+  fs.writeFileSync(STATE(), JSON.stringify({ ...state, failed }));
 }
 
 /** Every stop now, as the agenda's P0 rows see them: each protected file with an uncommitted edit (keyed by its
- * file), a run that failed (keyed by its reason), then today's budget. `next` ends the notification, `how` the
- * portal's banner. */
+ * file), headless runs that failed (keyed by driver and reason), then today's budget. `next` ends the
+ * notification, `how` the banner. `halts`: nothing is working. A failed headless run halts the team only while no
+ * cycle has been logged since it; after that interactive sessions are working, and only headless runs are stopped. */
 export function stops() {
   const resume = 'It starts again when you commit or revert it.';
-  const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}` }));
+  const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}`, halts: true }));
   const f = read().failed;
-  const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start the team again.' : "Look at the last run's output, then start the team again.");
-  const failed = f && { why: `the last run failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.line}` };
-  return [...edits, failed, stopState()].filter(Boolean);
+  const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
+  const failed = f && { why: `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0) };
+  const budget = stopState();
+  return [...edits, failed, budget && { ...budget, halts: true }].filter(Boolean);
 }
 
 /** The ids the last ring named: the portal marks them new at #turn. */
