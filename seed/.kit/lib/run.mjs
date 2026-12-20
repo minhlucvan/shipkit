@@ -6,8 +6,11 @@
 // every model at Claude's prices: 44x too high for DeepSeek, decision 003) and `command`
 // (any other CLI, e.g. `codex exec`: only wall-clock minutes are known, so usd is logged as 0 and the note says so).
 import { spawn } from 'node:child_process';
+import { driver, runFailed } from './doorbell.mjs';
 import * as ledger from './ledger.mjs';
 import { config, root, usd } from './store.mjs';
+
+export { driver };
 
 export const PROMPT =
   'Run one cycle of this project loop: read .claude/skills/cycle/SKILL.md and follow it exactly. Nobody will answer questions during this run.';
@@ -141,22 +144,28 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
 async function told() {
   try {
     const packs = await import('./packs.mjs');
+    const lines = packs.notify();
     packs.portal();
-    return packs.notify();
+    return lines;
   } catch {
     return [];
   }
 }
+
+/** A run's result line, then what the doorbell told the owner, in the line the lead forwards to the phone. */
+export const withTold = (text, ...rs) => [text, ...rs.filter((r) => r?.told?.length).map((r) => `told the owner (desktop): ${r.told.join(' | ')}`)].join('\n');
 
 /** One unattended cycle. */
 export async function run({ dryRun = false, budget } = {}) {
   const c = config();
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
-  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, told: await told() };
+  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  // a failed run stops headless runs while its driver is the configured one, until a run works
+  runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
   return { ran: true, ...r, told: await told() };
 }
 

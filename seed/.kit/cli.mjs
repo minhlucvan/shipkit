@@ -283,7 +283,7 @@ async function main() {
     }
     case 'scorecard': {
       const s = brief.scorecard();
-      return print(f.json ? s : Object.entries(s).filter(([k]) => k !== 'calibration').map(([k, v]) => `${k.padEnd(18)} ${v == null ? '-' : typeof v === 'number' ? +v.toFixed(3) : v}`).concat(`calibration        confidence x${s.calibration.confidenceFactor.toFixed(2)}${s.calibration.active ? '' : ' (not active yet)'}, cost x${s.calibration.costRatio?.toFixed(2) ?? '-'}`).join('\n'), f.json);
+      return print(f.json ? s : brief.renderScorecard(s), f.json);
     }
     case 'bet': {
       const id = rest[0];
@@ -498,17 +498,15 @@ async function main() {
           budget: num(f.budget),
           onCycle: (r, i) => console.log(`cycle ${i} ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)}\n${(r.result || '').trim().split('\n').slice(-6).join('\n')}\n`),
         });
-        for (const r of rs) if (r.told?.length) console.log(`told the owner (desktop): ${r.told.join(' | ')}`);
         const last = rs.at(-1);
         if (last && !last.ran) console.log(`stopped: ${last.reason}`);
-        console.log(`${rs.filter((r) => r.ran).length} cycles, ${usd(rs.reduce((s, r) => s + (r.usd || 0), 0))}. /ask brief me, or ./kit brief`);
+        console.log(runner.withTold(`${rs.filter((r) => r.ran).length} cycles, ${usd(rs.reduce((s, r) => s + (r.usd || 0), 0))}. /ask brief me, or ./kit brief`, ...rs));
         process.exitCode = rs.some((r) => r.ran && !r.ok) ? 1 : 0;
         return;
       }
       const r = await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) });
-      if (r.told?.length) console.log(`told the owner (desktop): ${r.told.join(' | ')}`);
-      if (!r.ran) return console.log(r.cmd ? `${r.reason}: ${r.cmd} ${r.args.map((a) => JSON.stringify(a)).join(' ')}` : r.reason);
-      console.log(`cycle ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)} (written to team/ledger/cost.jsonl)`);
+      if (!r.ran) return console.log(runner.withTold(r.cmd ? `${r.reason}: ${r.cmd} ${r.args.map((a) => JSON.stringify(a)).join(' ')}` : r.reason, r));
+      console.log(runner.withTold(`cycle ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)} (written to team/ledger/cost.jsonl)`, r));
       if (r.result) console.log(r.result);
       process.exitCode = r.ok ? 0 : 1;
       return;

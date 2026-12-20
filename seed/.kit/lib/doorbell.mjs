@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as ledger from './ledger.mjs';
 import { protectedEdits } from './protected.mjs';
+import { productPass } from './release-gate.mjs';
 import { config, file, localDate, now, usd } from './store.mjs';
 
 const STATE = () => file('.kit', 'state', 'notified.json');
@@ -24,7 +25,8 @@ const rec = (r) => (r.recommend ? ` The team recommends: ${end(r.recommend)}` : 
 /** Every outbox kind (outbox.POLICY): what it asks of the owner, counted as try, look or decide, and its line.
  * Only true decisions say "Your call"; review packs are things to look at. */
 const KIND = {
-  release: ['try', (r) => `Ready to try: ${r.title}. The judge played it first.`],
+  // "played" only when the judge's product pass is recorded; a small no-UI bet is delivered on review and checks
+  release: ['try', (r) => `Ready to try: ${r.title}. ${r.played ? 'The judge played it first.' : 'Reviewed and checked.'}`],
   preview: ['look', (r) => `Screens to look at before they are built: ${r.title}. Yes, or what to change.`],
   direction: ['decide', (r) => `Your call: ${end(r.title)}${rec(r)}`],
   spend: ['decide', (r) => `Your call: ${end(r.title)}${rec(r)}`],
@@ -47,13 +49,14 @@ export function ring({ items = [], stopped = null, rung = [] } = {}) {
   const stop = stopped && !rung.includes(stopKey(stopped)) ? stopped : null;
   const keys = [...fresh.map((r) => r.id), ...(stop ? [stopKey(stop)] : [])];
   if (!keys.length) return null;
-  const halt = stop ? `The team stopped: ${stop.why}. ${stop.next}` : '';
+  const halt = stop ? `${stop.say || 'The team stopped'}: ${stop.why}. ${stop.next}` : '';
   if (!fresh.length) return { say: halt, land: '#banner', keys };
-  const wants = fresh.map((r) => kind(r)[0]);
+  const trim = (t) => (t.length <= 40 ? t : `${t.slice(0, 40).replace(/\s+\S*$/, '')}…`);
+  const named = (w) => fresh.filter((r) => kind(r)[0] === w).map((r) => trim(r.title));
   const say =
     fresh.length === 1
       ? kind(fresh[0])[1](fresh[0])
-      : `${fresh.length} things wait for you: ${COUNT.filter(([w]) => wants.includes(w)).map(([w, s]) => `${wants.filter((x) => x === w).length} ${s}`).join(', ')}.`;
+      : `${fresh.length} things wait for you: ${COUNT.filter(([w]) => named(w).length).map(([w, s]) => `${named(w).length} ${s} (${named(w).join(', ')})`).join(', ')}.`;
   return { say: [say, halt].filter(Boolean).join(' '), land: fresh.length === 1 && !stop ? `#${fresh[0].id}` : '#turn', keys };
 }
 
@@ -62,16 +65,56 @@ export function stopState() {
   const cap = config().budget.perDayUsd;
   const spent = ledger.spentToday();
   if (spent < cap) return null;
-  return { why: `daily budget spent: ${usd(spent)} of ${usd(cap)}`, next: "It starts again tomorrow, or raise today's cap.", how: "It starts again tomorrow, or raise today's cap in team/config.json.", day: localDate(), key: cap };
+  return { why: `daily budget spent: ${usd(spent)} of ${usd(cap)}`, next: "It starts again tomorrow, or raise today's cap.", how: `It starts again tomorrow, or raise today's cap (now ${usd(cap)}) and the team goes on today.`, day: localDate(), key: cap };
+}
+
+const PROVIDER = /\b40[12]\b|insufficient|balance|credit|quota|billing|unauthori[sz]ed|api key|rate.?limit|overloaded/i;
+
+/** A headless run that failed stops headless runs while its driver (the agent and model, or command, `kit run` used)
+ * is still the configured one. `kit run` calls this after each run: with the run's output when it failed, with null
+ * when it worked, which clears it (a run that works is a run on the configured driver). An interactive loop log
+ * clears nothing: it says nothing about the provider. */
+export function runFailed(output, driver) {
+  const state = read();
+  let failed = state.failed;
+  if (output != null) {
+    const line = String(output).trim().split('\n').filter(Boolean).at(-1) || 'no output';
+    failed = { line: line.slice(0, 160), driver, day: localDate(), cycles: ledger.cycles().length };
+  } else failed = undefined;
+  fs.mkdirSync(path.dirname(STATE()), { recursive: true });
+  fs.writeFileSync(STATE(), JSON.stringify({ ...state, failed }));
+}
+
+/** What a headless run runs on, as far as the kit knows: the agent and its model, or the command and its script,
+ * and the provider's host when the environment points the agent elsewhere (ANTHROPIC_BASE_URL). */
+export function driver(a) {
+  const base = (s) => String(s).split(/[\\/]/).pop();
+  const what = a.name === 'command' ? [a.cmd, ...(a.args || [])].map(base).join(' ') : [a.cmd || a.name, a.model].filter(Boolean).join(' ');
+  let host = '';
+  try {
+    host = a.name !== 'command' && process.env.ANTHROPIC_BASE_URL ? ` (${new URL(process.env.ANTHROPIC_BASE_URL).host})` : '';
+  } catch {}
+  return `${what}${host}`;
 }
 
 /** Every stop now, as the agenda's P0 rows see them: each protected file with an uncommitted edit (keyed by its
- * file), then today's budget. `next` ends the notification, `how` the portal's banner. */
+ * file), headless runs that failed on the configured driver (keyed by driver and reason), then today's budget. `next` ends the
+ * notification, `how` the banner. `halts`: nothing is working. A failed headless run halts the team only while no
+ * cycle has been logged since it; after that interactive sessions are working, and only headless runs are stopped. */
 export function stops() {
   const resume = 'It starts again when you commit or revert it.';
-  const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}` }));
-  return [...edits, stopState()].filter(Boolean);
+  const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}`, halts: true }));
+  const was = read().failed;
+  // once the configuration names another driver, the old failure is about a driver no run uses
+  const f = was?.driver === driver(config().agent || {}) ? was : undefined;
+  const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
+  const failed = f && { why: `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0) };
+  const budget = stopState();
+  return [...edits, failed, budget && { ...budget, halts: true }].filter(Boolean);
 }
+
+/** The ids the last ring named: the portal marks them new at #turn. */
+export const lastRung = () => read().last || [];
 
 /** The osascript line: the spoken text is cut to fit, the door's path never is. */
 export function script({ say, title, door }) {
@@ -108,9 +151,11 @@ export function desktopShow(text) {
 export function bell({ items = [], desktop = true, dir, show = desktopShow }) {
   const state = read();
   const stopped = stops().find((s) => !state.rung.includes(stopKey(s))) || null;
-  const got = ring({ items, stopped, rung: state.rung });
+  const told = items.map((r) => (r.kind === 'release' ? { ...r, played: productPass(r.bet) } : r));
+  const got = ring({ items: told, stopped, rung: state.rung });
   const next = { ...state, cycle: ledger.cycles().length };
-  if (got) Object.assign(next, { rung: [...state.rung, ...got.keys], at: now() });
+  const named = got ? got.keys.filter((k) => !k.startsWith('stop:')) : [];
+  if (got) Object.assign(next, { rung: [...state.rung, ...got.keys], at: now() }, named.length ? { last: named } : {});
   fs.mkdirSync(path.dirname(STATE()), { recursive: true });
   fs.writeFileSync(STATE(), JSON.stringify(next));
   if (!got) return [];

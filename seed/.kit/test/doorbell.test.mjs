@@ -14,6 +14,17 @@ const put = (p, s) => {
   fs.writeFileSync(path.join(tmp, p), s);
 };
 const item = (id, kind, title, extra = {}) => ({ id, kind, title, status: 'open', ...extra });
+const log = (p, rec) => {
+  fs.mkdirSync(path.dirname(path.join(tmp, p)), { recursive: true });
+  fs.appendFileSync(path.join(tmp, p), `${JSON.stringify(rec)}\n`);
+};
+/** A judged bet, with the judge's confirmed product pass or without one. */
+const judged = (bet, { pass }) => {
+  log('team/bets/bets.jsonl', { id: bet, title: bet, stage: 'judged' });
+  if (!pass) return;
+  log('team/ledger/verdicts.jsonl', { type: 'verdict', bet, kind: 'product', verdict: 'pass', notes: 'played it', token: `t-${bet}` });
+  log('team/ledger/verdicts.jsonl', { type: 'confirm', token: `t-${bet}`, bet, kind: 'product' });
+};
 
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-bell-'));
@@ -23,8 +34,9 @@ before(() => {
 
 test('one new release item: "Ready to try: <title>. The judge played it first." and its click opens that tile', async () => {
   const bell = await import('../lib/doorbell.mjs');
-  const r = item('R-19991231-01', 'release', 'Split a bill', { bet: 'B-20261220-01' });
-  const got = bell.ring({ items: [r], rung: [] });
+  judged('B-19991231-01', { pass: true });
+  const r = item('R-19991231-01', 'release', 'Split a bill', { bet: 'B-19991231-01' });
+  const got = bell.ring({ items: [{ ...r, played: true }], rung: [] });
   assert.equal(got.say, 'Ready to try: Split a bill. The judge played it first.');
   assert.equal(got.land, '#R-19991231-01');
   assert.deepEqual(got.keys, ['R-19991231-01']);
@@ -34,6 +46,23 @@ test('one new release item: "Ready to try: <title>. The judge played it first." 
   assert.equal(lines[1], `open ${door}  (lands on #R-19991231-01)`);
   assert.match(fs.readFileSync(door, 'utf8'), /url=index\.html#R-19991231-01"/);
   assert.deepEqual(bell.bell({ items: [r], dir: '.kit/state/portal' }), [], 'never twice for the same thing');
+});
+
+test('the release gate is a leaf that outbox and judge share: no new import cycle; cli.mjs stays at its debt baseline', async () => {
+  const src = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.deepEqual([...src('lib/release-gate.mjs').matchAll(/from '\.\/([^']+)'/g)].map((m) => m[1]), ['store.mjs']);
+  assert.doesNotMatch(src('lib/outbox.mjs'), /from '\.\/judge\.mjs'/);
+  assert.match(src('lib/outbox.mjs'), /from '\.\/release-gate\.mjs'/);
+  assert.match(src('lib/judge.mjs'), /from '\.\/release-gate\.mjs'/);
+  assert.ok(src('cli.mjs').split('\n').length - 1 <= 525, 'cli.mjs over its 525-line baseline (team/ledger/debt.json)');
+});
+
+test('"The judge played it first" only when a product pass is recorded; otherwise "Reviewed and checked"', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  judged('B-19991231-02', { pass: false });
+  const lines = bell.bell({ items: [item('R-19991231-02', 'release', 'Fix a typo', { bet: 'B-19991231-02' })], dir: '.kit/state/portal' });
+  assert.equal(lines[0], 'Ready to try: Fix a typo. Reviewed and checked.');
+  assert.equal(bell.ring({ items: [item('R-X', 'release', 'Fix a typo', { played: false })] }).say, 'Ready to try: Fix a typo. Reviewed and checked.');
 });
 
 test('each ring has its own door: ringing A then B, A still lands on A', async () => {
@@ -59,10 +88,12 @@ test('two new items and one the owner was already told about: "2 things wait for
   const old = item('R-1', 'release', 'The old delivery');
   const fresh = [item('R-2', 'preview', 'The showroom'), item('R-3', 'spend', 'A bigger build', { recommend: 'go' })];
   const got = bell.ring({ items: [old, ...fresh], rung: ['R-1'] });
-  assert.equal(got.say, '2 things wait for you: 1 to look at, 1 to decide.');
+  assert.equal(got.say, '2 things wait for you: 1 to look at (The showroom), 1 to decide (A bigger build).');
   assert.ok(!got.say.includes('The old delivery'));
   assert.equal(got.land, '#turn');
   assert.deepEqual(got.keys, ['R-2', 'R-3']);
+  const long = bell.ring({ items: [item('R-11', 'spend', 'A title much longer than anyone reads on a phone lock screen'), item('R-12', 'spend', 'Short')], rung: [] });
+  assert.equal(long.say, '2 things wait for you: 2 to decide (A title much longer than anyone reads…, Short).', 'titles trimmed to 40');
 });
 
 test('every outbox kind has its line from the design table; only true decisions say "Your call"', async () => {
@@ -70,7 +101,7 @@ test('every outbox kind has its line from the design table; only true decisions 
   const { KINDS } = await import('../lib/outbox.mjs');
   const one = (kind, title, recommend = '') => ring({ items: [item('R-4', kind, title, { recommend })], rung: [] }).say;
   const lines = {
-    release: [['Split a bill'], 'Ready to try: Split a bill. The judge played it first.'],
+    release: [['Split a bill'], 'Ready to try: Split a bill. Reviewed and checked.'],
     preview: [['The showroom'], 'Screens to look at before they are built: The showroom. Yes, or what to change.'],
     direction: [['Connect a phone channel to the doorbell?', 'not yet'], 'Your call: Connect a phone channel to the doorbell? The team recommends: not yet.'],
     spend: [['A $40 build', 'go'], 'Your call: A $40 build. The team recommends: go.'],
@@ -84,7 +115,7 @@ test('every outbox kind has its line from the design table; only true decisions 
   for (const [k, [args, said]] of Object.entries(lines)) assert.equal(one(k, ...args), said, k);
   assert.equal(one('legacy', 'An old request'), 'Waiting for you: An old request.', 'an unknown kind never claims a decision');
   const several = ring({ items: [item('R-8', 'concepts', 'c', { recommend: 'a' }), item('R-9', 'kickoff', 'k'), item('R-10', 'spend', 's')], rung: [] });
-  assert.equal(several.say, '3 things wait for you: 2 to look at, 1 to decide.');
+  assert.equal(several.say, '3 things wait for you: 2 to look at (c, k), 1 to decide (s).');
 });
 
 test('a bet held back by the judge, and nothing new in the outbox: no notification', async () => {
@@ -105,15 +136,22 @@ test('two filings, then a loop log: one ring naming 2; the filings alone ring no
   assert.deepEqual(packs.refresh(), []);
   ledger.logCycle({ note: 'filed two' });
   const told = packs.refresh();
-  assert.equal(told[0], '2 things wait for you: 2 to decide.');
+  assert.equal(told[0], '2 things wait for you: 2 to decide (Name of the app, Pay for a domain).');
   assert.match(told[1], /bell-turn\.html  \(lands on #turn\)$/);
   assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/bell-turn.html'), 'utf8'), /Open the portal/);
   const state = JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8'));
   assert.deepEqual(state.rung.slice(-2), [a.id, b.id]);
   assert.match(state.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, 'the time of the last ring');
+  const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  for (const r of [a, b]) assert.match(html, new RegExp(`<div class="card ask new" id="${r.id}"><span class="pill new">new</span> `), 'what the bell named is marked at #turn');
   assert.deepEqual(packs.refresh(), [], 'one cycle end rings once');
-  outbox.withdraw(a.id);
-  outbox.withdraw(b.id);
+  const c = outbox.add('Pick a colour', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  ledger.logCycle({ note: 'filed one' });
+  packs.refresh();
+  const after = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  assert.match(after, new RegExp(`<div class="card ask new" id="${c.id}">`));
+  assert.match(after, new RegExp(`<div class="card ask" id="${a.id}">`), 'the older ones are no longer new');
+  for (const r of [a, b, c]) outbox.withdraw(r.id);
 });
 
 test('a loop log with nothing filed rings nothing', async () => {
@@ -136,7 +174,7 @@ test('an old notified.json, a plain list of ids, still reads', async () => {
   const bell = await import('../lib/doorbell.mjs');
   put('.kit/state/notified.json', JSON.stringify(['R-OLD']));
   assert.deepEqual(bell.bell({ items: [item('R-OLD', 'release', 'Told before the doorbell')], dir: '.kit/state/portal' }), []);
-  assert.equal(bell.bell({ items: [item('R-OLD', 'release', 'Told before'), item('R-NEW', 'release', 'Split a bill')], dir: '.kit/state/portal' })[0], 'Ready to try: Split a bill. The judge played it first.');
+  assert.equal(bell.bell({ items: [item('R-OLD', 'release', 'Told before'), item('R-NEW', 'release', 'Split a bill', { bet: 'B-19991231-01' })], dir: '.kit/state/portal' })[0], 'Ready to try: Split a bill. The judge played it first.');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8')).rung, ['R-OLD', 'R-NEW']);
 });
 
@@ -189,7 +227,7 @@ test('on Linux no desktop notification shows: the lines still come back for the 
   Object.defineProperty(process, 'platform', { value: 'linux' });
   try {
     assert.equal(bell.desktopShow('display notification "x"'), false, 'no osascript off macOS');
-    const lines = loud(() => bell.bell({ items: [item('R-LX', 'release', 'Split a bill')], dir: '.kit/state/portal' }));
+    const lines = loud(() => bell.bell({ items: [item('R-LX', 'release', 'Split a bill', { bet: 'B-19991231-01' })], dir: '.kit/state/portal' }));
     assert.equal(lines[0], 'Ready to try: Split a bill. The judge played it first.');
     assert.match(lines[1], /bell-R-LX\.html  \(lands on #R-LX\)$/);
   } finally {
@@ -256,8 +294,103 @@ test('a budget stop in kit run rings by itself, once, and the portal shows the b
   assert.equal(r.ran, false);
   assert.match(r.told[0], /^The team stopped: daily budget spent: \$15\.00 of \$15\.00\./);
   const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
-  assert.match(html, /<div class="card stop" id="banner"><b>The team has stopped:<\/b> daily budget spent: \$15\.00 of \$15\.00\. It starts again tomorrow, or raise today's cap in team\/config\.json\.<\/div>/);
+  assert.match(html, /<div class="card stop" id="banner"><b>The team has stopped:<\/b> daily budget spent: \$15\.00 of \$15\.00\. It starts again tomorrow, or raise today's cap \(now \$15\.00\) and the team goes on today\.<\/div>/);
+  assert.doesNotMatch(html, /config\.json/, 'never send the owner to edit a file');
+  assert.doesNotMatch(html, /the team is working/, 'a stopped team is not working');
+  assert.match(html, /<p class="mute">Nothing waits for you\.<\/p>/);
+  assert.match(html, /\.stop\{[^}]*background:light-dark\(#fdecea,#2a1214\)[^}]*color:light-dark\(#5c1010,#ffd9d6\)/, 'dark text on pale pink, pale text on dark red: readable in both schemes');
   assert.deepEqual((await run.run()).told, [], 'once');
+});
+
+test('kit run --dry-run never rings', async () => {
+  const run = await import('../lib/run.mjs');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 3 } }));
+  const before = fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8');
+  const r = await run.run({ dryRun: true });
+  assert.match(r.reason, /daily budget spent/);
+  assert.equal(r.told, undefined);
+  assert.equal(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8'), before, 'nothing rung, nothing remembered');
+  assert.match((await run.run()).told[0], /^The team stopped: daily budget spent: \$\d+\.\d\d of \$3\.00\./, 'the same stop rings on a real run');
+});
+
+test('a run that fails stops the loop: it rings once, shows at #banner with what to do, and the brief says stopped', async () => {
+  const run = await import('../lib/run.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const agent = (body, exit) => {
+    put('.fake/provider.mjs', `process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/provider.mjs')] } }));
+  };
+  agent('API Error: 402 Insufficient Balance\n', 1);
+  const r = await run.run();
+  assert.equal(r.ok, false);
+  const said = 'Headless runs stopped: node provider.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.';
+  assert.equal(r.told[0], said);
+  assert.match(r.told[1], /\(lands on #banner\)$/);
+  const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  assert.ok(html.includes('<div class="card stop" id="banner"><b>Headless runs have stopped:</b> node provider.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.</div>'), html);
+  assert.match(html, /Nothing waits for you\./, 'nothing is logging: the team is not working');
+  const text = brief.render(brief.build());
+  assert.match(text, /Loop is stopped: node provider\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\./);
+  assert.doesNotMatch(text, /Loop is on/);
+  assert.deepEqual((await run.run()).told, [], 'the same failure rings once');
+  agent('done\n', 0);
+  assert.ok((await run.run()).ok);
+  assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works on the same driver clears the stop');
+});
+
+test('a failed run on one driver: interactive cycles do not clear it; a new configured driver hides it and a run that works on it clears it; the brief says both', async () => {
+  const run = await import('../lib/run.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const packs = await import('../lib/packs.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  const driver = (file, body, exit) => {
+    put(file, `process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
+  };
+  const page = () => fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  const banner = '<b>Headless runs have stopped:</b> node deepseek.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.';
+  driver('.fake/deepseek.mjs', 'API Error: 402 Insufficient Balance\n', 1);
+  assert.equal((await run.run()).ok, false);
+  ledger.logCycle({ note: 'a /loop /cycle session worked on' });
+  packs.refresh();
+  assert.ok(page().includes(banner), 'an interactive cycle says nothing about the provider: the banner stays');
+  assert.match(page(), /Nothing: the team is working\./, 'and the team is working, interactively');
+  const text = brief.render(brief.build());
+  assert.match(text, /Loop is on \(interactive\): P\d .+ · headless runs stopped: node deepseek\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\./);
+  assert.doesNotMatch(text, /Loop is stopped/);
+  const bell = await import('../lib/doorbell.mjs');
+  driver('.fake/claude.mjs', 'done\n', 0);
+  assert.ok(!bell.stops().some((x) => x.key.startsWith('failed:')), 'the configured driver changed: the old failure no longer shows');
+  assert.ok((await run.run()).ok);
+  assert.doesNotMatch(page(), /id="banner"/, 'a run that works on the newly configured driver: no banner');
+  assert.doesNotMatch(brief.render(brief.build()), /headless runs stopped|Loop is stopped/);
+  driver('.fake/deepseek.mjs', 'done\n', 0);
+  assert.ok(!bell.stops().some((x) => x.key.startsWith('failed:')), 'that run cleared it: switching back does not bring it back');
+});
+
+test('driver(): the agent and its model, or the command and its script, and only host[:port] of ANTHROPIC_BASE_URL', async () => {
+  const { driver } = await import('../lib/run.mjs');
+  const was = process.env.ANTHROPIC_BASE_URL;
+  try {
+    delete process.env.ANTHROPIC_BASE_URL;
+    assert.equal(driver({ name: 'claude', model: 'opus' }), 'claude opus');
+    assert.equal(driver({ name: 'command', cmd: '/usr/local/bin/node', args: ['/x/y/deepseek.mjs'] }), 'node deepseek.mjs');
+    process.env.ANTHROPIC_BASE_URL = 'https://user:key@api.example.com:8443/path?key=x';
+    assert.equal(driver({ name: 'claude', model: 'opus' }), 'claude opus (api.example.com:8443)');
+    assert.equal(driver({ name: 'command', cmd: '/usr/local/bin/node', args: ['/x/y/deepseek.mjs'] }), 'node deepseek.mjs', 'a command names its own provider');
+    process.env.ANTHROPIC_BASE_URL = 'not a url';
+    assert.equal(driver({ name: 'claude', model: 'opus' }), 'claude opus', 'a malformed URL is ignored');
+  } finally {
+    if (was === undefined) delete process.env.ANTHROPIC_BASE_URL;
+    else process.env.ANTHROPIC_BASE_URL = was;
+  }
+});
+
+test('kit scorecard prints its lessons in words', async () => {
+  const brief = await import('../lib/brief.mjs');
+  const text = brief.renderScorecard(brief.scorecard());
+  assert.match(text, /^lessons {12}0 open, 0 absorbed$/m);
+  assert.doesNotMatch(text, /object Object/);
 });
 
 test('under kit run, a cycle whose own loop log rang does not ring again at its end; one that did not log rings there', async () => {
@@ -269,7 +402,7 @@ test('under kit run, a cycle whose own loop log rang does not ring again at its 
   agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two');");
   const r = await run.run();
   assert.ok(r.ok, r.result);
-  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide\./);
+  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
   assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
   agent('.fake/silent.mjs', "kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
   const s = await run.run();
