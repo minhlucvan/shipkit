@@ -2,6 +2,19 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.2 (2026-12-20)
+
+- **The doorbell rings once per cycle.** Everything filed in a cycle is told in one notification at its end
+  (`kit loop log`, or the end of each `kit run` cycle), naming how many things wait. A stop rings at once: the day's
+  budget spent, or a protected file (the vision, the config) with an uncommitted edit, once per file.
+- **Every link lands somewhere real.** The portal has an anchor for each waiting item, for "Waiting for you"
+  (`#turn`) and a stop banner (`#banner`) whenever the team has stopped, saying why and what restarts it. The
+  notifications say "Open the portal".
+- **`kit run` prints what it told you**, so a headless run shows a stop even where desktop notifications cannot.
+- **Costs read the same everywhere.** A row from a non-Claude model never says "Claude prices"; dollars per accepted
+  feature now count all of the team's spend, including spend not booked to one bet.
+- From `--update`: `.kit/state/notified.json` takes a new shape; an old one is read as it is.
+
 ## 2.9.1 (2026-12-20)
 
 - **Fixed: a cost row now shows every token it was priced from.** The tokens in each `team/ledger/cost.jsonl` row
