@@ -499,16 +499,28 @@ test('kit loop log records the agenda top the cycle ended on', async () => {
 
 
 // I-20261220-46 (a): a driver that cannot start is a failed run, told like one.
-test('a driver that cannot start (spawn ENOENT) is a failed run: it rings "Headless runs stopped" and shows #banner', async () => {
-  const run = await import('../lib/run.mjs');
+// I-20261220-59: and it says the driver is not on PATH, by name; it never started, so it is no cycle and no cost row.
+test('a driver that cannot start (not on PATH): "stopped: ... not-installed is not on PATH", it rings "Headless runs stopped", no cost row, exit non-zero', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const ledger = await import('../lib/ledger.mjs');
   const brief = await import('../lib/brief.mjs');
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: path.join(tmp, '.fake/not-installed') } }));
-  const r = await run.run();
-  assert.equal(r.ok, false);
-  assert.match(r.told[0], /^Headless runs stopped: not-installed failed: could not start .*not-installed: spawn .*not-installed ENOENT\. Look at the last run's output, then start headless runs again\.$/);
-  assert.match(r.told[1], /\(lands on #banner\)$/);
-  assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /<b>Headless runs have stopped:<\/b> not-installed failed: could not start/);
-  assert.match(brief.render(brief.build()), /Loop is stopped: not-installed failed: could not start/);
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: 'not-installed' } }));
+  const rows = ledger.costRows().length;
+  const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const many = kitRun('--cycles', '2');
+  const out = many.stdout + many.stderr;
+  assert.match(out, /^stopped: could not start the cycle: not-installed is not on PATH$/m, out);
+  assert.match(out, /^0 cycles, \$0\.00\./m, 'a run that never started is not a cycle');
+  assert.match(out, /^told the owner \(desktop\): Headless runs stopped: not-installed failed: not-installed is not on PATH\. Install it, or put it on the PATH kit run sees \(cron and launchd see a short one\), then start headless runs again\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+  assert.doesNotMatch(out, /FAILED|undefined|Look at the last run's output/, out);
+  assert.notEqual(many.status, 0);
+  const one = kitRun();
+  assert.match(one.stdout, /^stopped: could not start the cycle: not-installed is not on PATH$/m, one.stdout + one.stderr);
+  assert.doesNotMatch(one.stdout + one.stderr, /FAILED|undefined/);
+  assert.notEqual(one.status, 0);
+  assert.equal(ledger.costRows().length, rows, 'no $0 cost row for a run that never started');
+  assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /<b>Headless runs have stopped:<\/b> not-installed failed: not-installed is not on PATH/);
+  assert.match(brief.render(brief.build()), /Loop is stopped: not-installed failed: not-installed is not on PATH\. Install it/);
 });
 
 // I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
@@ -600,6 +612,20 @@ test('stuck, and nothing changed: kit run still refuses, and says so', () => stu
   assert.ok(!fs.existsSync(path.join(dir, 'ran')), 'no cycle is paid for while the team is stuck');
   assert.deepEqual(r.told, [], 'it rang once, when the second cycle logged');
   assert.equal((await run.run()).ran, false, 'still stuck');
+}));
+
+// I-20261220-59: the refusal reads as a stop, to a person and to cron.
+test('kit run when stuck: "stopped: the team is stuck", the told-the-owner line, no FAILED or undefined, exit non-zero', () => stuckProject(async (dir) => {
+  const { spawnSync } = await import('node:child_process');
+  for (const args of [['run'], ['run', '--cycles', '3']]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+    const out = r.stdout + r.stderr;
+    assert.match(out, /^stopped: the team is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/m, out);
+    assert.match(out, /^told the owner \(desktop\): The team is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)" \(last cycle: Still could not trim CLAUDE\.md\.\)\. Tell the team what to do in \/ask\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+    assert.doesNotMatch(out, /FAILED|undefined|n\/a/, out);
+    assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero when stuck`);
+  }
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
 }));
 
 test('stuck, then the cause is fixed (the agenda top changed): kit run starts a cycle, and banner and brief agree after', () => stuckProject(async (dir) => {
