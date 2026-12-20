@@ -29,12 +29,12 @@ export function command(a, prompt, budgetUsd) {
 
 /** What a run cost: Claude models at the figure Claude Code reports, any other from config "prices" and its tokens.
  * A model with no price keeps its reported figure and the note says so: never $0, never silently. */
-export function billed(json, prices = config().prices || {}) {
+export function billed(json, prices = config().prices || {}, configured = '') {
   const models = Object.entries(json.modelUsage || {});
   const claude = (m) => m.startsWith('claude');
   const reported = json.total_cost_usd ?? 0;
-  // without per-model usage the model is unknown: it may be DeepSeek billed at Claude's prices
-  if (!models.length) return { usd: reported, note: 'no per-model usage in the run report: logged at the reported total, Claude prices' };
+  // without per-model usage the reported total is all there is; it is at Claude's prices only if the model is Claude
+  if (!models.length) return { usd: reported, note: `no per-model usage in the run report: logged at the reported total${claude(configured) ? ', Claude prices' : ''}` };
   if (models.every(([m]) => claude(m))) return { usd: reported };
   let total = 0;
   const unpriced = [];
@@ -58,16 +58,17 @@ function tokens(json) {
   return { tokensIn: sum('inputTokens'), tokensOut: sum('outputTokens'), cacheRead: sum('cacheReadInputTokens'), cacheWrite: sum('cacheCreationInputTokens') };
 }
 
-/** Parse a claude --output-format json result. */
-export function parseClaude(stdout, prices) {
+/** Parse a claude --output-format json result. `configured` is the model the run was started on, if known (the
+ * report names its models only in modelUsage). */
+export function parseClaude(stdout, prices, configured = '') {
   const text = String(stdout || '').trim();
   const json = JSON.parse(text.slice(text.lastIndexOf('\n{') + 1 || 0));
   return {
-    ...billed(json, prices),
+    ...billed(json, prices, configured),
     minutes: json.duration_ms != null ? +(json.duration_ms / 60000).toFixed(2) : undefined,
     ...tokens(json),
     session: json.session_id || '',
-    model: Object.keys(json.modelUsage || {})[0] || '',
+    model: Object.keys(json.modelUsage || {})[0] || configured,
     ok: !json.is_error && json.subtype === 'success',
     result: json.result || '',
   };
@@ -89,7 +90,7 @@ export function runAgent({ prompt, agent, budgetUsd, cwd = root(), bet = '', sta
       let row;
       if (agent.name === 'claude') {
         try {
-          row = parseClaude(out);
+          row = parseClaude(out, undefined, agent.model || env.ANTHROPIC_MODEL || process.env.ANTHROPIC_MODEL || '');
         } catch {
           row = { usd: 0, minutes, ok: false, result: out.slice(-500), note: 'could not parse the run report: cost unknown' };
         }
