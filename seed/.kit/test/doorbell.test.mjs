@@ -1169,3 +1169,22 @@ test('a silent driver (a cycle that writes no loop row) stops after 2 cycles wit
   assert.match(ticks[0].top.what, /idea: Split a bill/);
   assert.match(kit('brief'), stuckOnBet);
 });
+
+// I-20261220-87: kit run started a paid cycle on every call while its failed-run stop held, so a driver that kept
+// failing got a new failing cycle each time cron called (the owner heard only once)
+test('a failing driver: three kit run calls run exactly one cycle; the second and third are refused, naming the stop and how it clears', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir } = await newProject({ bet: true });
+  const runs = path.join(dir, 'runs');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\nconsole.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);\n`);
+  const kitRun = () => spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  const first = kitRun();
+  assert.notEqual(first.status, 0);
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 1);
+  for (const n of [2, 3]) {
+    const r = kitRun();
+    assert.notEqual(r.status, 0, `call ${n}`);
+    assert.match(r.stdout, /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\. The stop clears when a cycle is logged in an open session \(\/cycle\), or team\/config\.json names another driver: kit run starts no cycle until then\.$/m, `call ${n}: ${r.stdout}${r.stderr}`);
+    assert.equal(fs.readFileSync(runs, 'utf8').length, 1, `call ${n} ran no cycle`);
+  }
+});
