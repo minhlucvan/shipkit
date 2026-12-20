@@ -150,14 +150,19 @@ test('kit check in a test project is green while something else holds the port i
   const dir = path.join(tmp(), 'held');
   shipkit(dir, '--name', 'held', '--pack', 'node');
   // a server this machine already runs (another team's app, a bench) on the very port this project hashes to
-  const held = net.createServer().listen(Number(new URL(app(dir).url).port));
-  await new Promise((r) => held.once('listening', r));
+  // when this machine already holds that port, the condition is met as it is: hold it only when it is free
+  const held = await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('listening', () => resolve(srv));
+    srv.once('error', (e) => (e.code === 'EADDRINUSE' ? resolve(null) : reject(e)));
+    srv.listen(Number(new URL(app(dir).url).port));
+  });
   try {
     fs.rmSync(dir, { recursive: true, force: true });
     await project(dir, '--name', 'held', '--pack', 'node');
     const r = spawnSync(path.join(dir, 'kit'), ['check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
   } finally {
-    held.close();
+    held?.close();
   }
 });
