@@ -492,23 +492,11 @@ async function main() {
       return;
     }
     case 'run': {
-      if (num(f.cycles) > 1) {
-        const rs = await runner.runMany({
-          cycles: num(f.cycles),
-          budget: num(f.budget),
-          onCycle: (r, i) => console.log(`cycle ${i} ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)}\n${(r.result || '').trim().split('\n').slice(-6).join('\n')}\n`),
-        });
-        const last = rs.at(-1);
-        if (last && !last.ran) console.log(`stopped: ${last.reason}`);
-        console.log(runner.withTold(`${rs.filter((r) => r.ran).length} cycles, ${usd(rs.reduce((s, r) => s + (r.usd || 0), 0))}. /ask brief me, or ./kit brief`, ...rs));
-        process.exitCode = rs.some((r) => r.ran && !r.ok) ? 1 : 0;
-        return;
-      }
-      const r = await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) });
-      if (!r.ran) return console.log(runner.withTold(r.cmd ? `${r.reason}: ${r.cmd} ${r.args.map((a) => JSON.stringify(a)).join(' ')}` : r.reason, r));
-      console.log(runner.withTold(`cycle ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)} (written to team/ledger/cost.jsonl)`, r));
-      if (r.result) console.log(r.result);
-      process.exitCode = r.ok ? 0 : 1;
+      const many = num(f.cycles) > 1;
+      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) })];
+      const out = runner.report(rs, { many });
+      console.log(out.text);
+      process.exitCode = out.code;
       return;
     }
     case undefined:
