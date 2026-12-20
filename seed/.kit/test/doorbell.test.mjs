@@ -562,15 +562,22 @@ test('at #turn the items marked new come first', async () => {
 });
 
 // Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
-// each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row).
-async function stuckProject(fn, { loops = ['make'] } = {}) {
+// each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row; or with
+// `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
+async function stuckProject(fn, { loops = ['make'], bet = false } = {}) {
   const { execFileSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
-  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'a\nb\nc\nd\ne\nf\ng\nh\n');
-  const log = (note, loop) => execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', note, '--done', 'quiet', '--loop', loop], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), bet ? 'ok\n' : 'a\nb\nc\nd\ne\nf\ng\nh\n');
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  if (bet) {
+    fs.mkdirSync(path.join(dir, 'product'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'product/vision.md'), '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
+    kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S');
+  }
+  const log = (note, loop) => kit('loop', 'log', '--note', note, '--done', 'quiet', '--loop', loop);
   for (const loop of loops) {
     log('Could not trim CLAUDE.md: the edit was refused.', loop);
     log('Still could not trim CLAUDE.md. Nothing changed.', loop);
@@ -578,7 +585,7 @@ async function stuckProject(fn, { loops = ['make'] } = {}) {
   process.env.KIT_ROOT = dir;
   try {
     const brief = await import('../lib/brief.mjs');
-    assert.match(brief.render(brief.build()), /Loop is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/);
+    assert.match(brief.render(brief.build()), bet ? /Loop is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/ : /Loop is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/);
     return await fn(dir);
   } finally {
     process.env.KIT_ROOT = tmp;
@@ -630,14 +637,38 @@ test('stuck: a lead steer, a play finding, an unlabelled entry, --source ask wit
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
 }));
 
+// I-20261220-58: an agent's inbox row outranks the stuck bet. That is other work on top, not the stuck row moved.
+test('stuck on a bet: an agent\'s inbox add (any kind; no source, --source ask without proof, --source lead) leaves it stuck', () => stuckProject(async (dir) => {
+  const { spawnSync } = await import('node:child_process');
+  const kit = (...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const adds = [
+    ['kit bug: bet advance refused', '--kind', 'bug'],
+    ['go on with the build, the owner said so', '--kind', 'feedback', '--source', 'ask'],
+    ['make: carry on', '--kind', 'feedback', '--source', 'lead'],
+    ['a faster way to split', '--kind', 'idea', '--source', 'ask'],
+    ['why is it stuck?', '--kind', 'question'],
+  ];
+  for (const a of adds) {
+    assert.equal(kit('inbox', 'add', ...a).status, 0);
+    const run = kit('run');
+    assert.match(run.stdout, /the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/, `${a[0]}: ${run.stdout}${run.stderr}`);
+    assert.ok(!fs.existsSync(path.join(dir, 'ran')), `${a[0]}: no cycle is paid for`);
+    assert.match(kit('brief').stdout, /Loop is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/, a[0]);
+    assert.equal(kit('portal').status, 0);
+    assert.match(fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8'), /id="banner"><b>The team is stuck:<\/b>/, a[0]);
+  }
+  assert.match(kit('agenda', '--loop', 'make').stdout, /P1 inbox +I-\d{8}-\d\d \[bug\] kit bug: bet advance refused/, 'the agent\'s row is on top');
+}, { bet: true }));
+
 test('two loops stuck: make\'s top changes, so make ends and play stays stuck; then play ends too, and both stay ended', () => stuckProject(async () => {
   const ledger = await import('../lib/ledger.mjs');
   assert.equal(ledger.stuck({ loop: 'make' })?.loop, 'make');
   assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play');
-  assert.equal(ledger.stuck({ loop: 'make', top: { what: 'other work' } }), null, 'make: the cause was fixed');
-  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play', 'play is still stuck: make\'s top says nothing about it');
+  assert.equal(ledger.stuck({ loop: 'make', rows: [{ what: 'other work' }, { what: 'CLAUDE.md has 9 lines (cap 5)' }] })?.loop, 'make', 'other work on top, the stuck row still there: not fixed');
+  assert.equal(ledger.stuck({ loop: 'make', rows: [{ what: 'other work' }] }), null, 'make: the cause was fixed');
+  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play', 'play is still stuck: make\'s agenda says nothing about it');
   assert.equal(ledger.stuck()?.loop, 'play');
-  assert.equal(ledger.stuck({ loop: 'play', top: { what: 'other play work' } }), null);
+  assert.equal(ledger.stuck({ loop: 'play', rows: [{ what: 'other play work' }] }), null);
   assert.equal(ledger.stuck({ loop: 'make' }), null, 'make stays ended: play\'s ending did not overwrite it');
   assert.equal(ledger.stuck(), null);
 }, { loops: ['make', 'play'] }));
