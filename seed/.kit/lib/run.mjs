@@ -136,8 +136,8 @@ export async function run({ dryRun = false, budget } = {}) {
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
   if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
-  // the cause fixed ends a stuck episode: the loop's agenda top is other work now (ledger.stuck remembers it)
-  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, top: (await import('./agenda.mjs')).build({ loop }).rows[0] });
+  // the cause fixed ends a stuck episode: the stuck row is gone from the loop's agenda (ledger.stuck remembers it)
+  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, rows: (await import('./agenda.mjs')).build({ loop }).rows });
   // kit run runs the make loop: another loop being stuck shows on the banner, and does not stop it
   const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
   if (stuck) return { ran: false, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told() }) };
