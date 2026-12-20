@@ -24,7 +24,9 @@ export function scorecard() {
   const all = bets.all();
   const reworks = all.reduce((n, b) => n + (b.history || []).filter((h) => h.note?.startsWith('rework')).length, 0);
   const acceptedBets = [...new Set(accepted.map((r) => r.bet))];
-  const spentAccepted = acceptedBets.reduce((s, id) => s + ledger.spentOnBet(id), 0);
+  // every agent dollar in the window (the whole ledger, as the scorecard counts every acceptance), booked to a bet
+  // or not: with several bets in progress, session spend goes to no bet and still bought these features
+  const spent = ledger.costRows().filter((r) => r.who === 'agent').reduce((s, r) => s + (r.usd || 0), 0);
   const cal = bets.calibration();
   return {
     delivered: decided.length,
@@ -32,7 +34,7 @@ export function scorecard() {
     acceptedFirstTry: firstTry.size,
     acceptRate: decided.length ? accepted.length / decided.length : null,
     reworks,
-    usdPerAccepted: acceptedBets.length ? spentAccepted / acceptedBets.length : null,
+    usdPerAccepted: acceptedBets.length ? spent / acceptedBets.length : null,
     graded: cal.graded,
     hitRate: cal.hitRate,
     calibration: cal,
