@@ -116,8 +116,8 @@ test('a bet moves only when its gate passes, and the owner sees only the deliver
   await judge.run(b.id, { kind: 'product' });
   bets.advance(b.id, { verdict: (k) => judge.latest(b.id, k) });
   const d2 = judge.deliver(b.id);
-  said(`${d2.id} good`);
-  await outbox.decide(d2.id, 'approved', { viaChat: true, quote: `${d2.id} good`, relay: 'ask' });
+  said(`${d2.id} good, ship it`);
+  await outbox.decide(d2.id, 'approved', { viaChat: true, quote: `${d2.id} good, ship it`, relay: 'ask' });
   bets.advance(b.id);
   outbox.done(d2.id);
   assert.equal(bets.get(b.id).stage, 'delivered');
@@ -153,8 +153,8 @@ test('new screens need the owner preview; a large bet needs their spend decision
   put('team/packs/c.md', '## The ask\nWhich direction?\n## Problem\np\n## Evidence\n- [reviews](https://example.com)\n## Options\n### A\n![a](a.png)\n### B\nb\n## Recommendation\nA\n## Cost\n$4\n');
   const con = outbox.add('Which direction?', { kind: 'concepts', bet: b.id, pack: 'team/packs/c.md', options: ['A', 'B'], recommend: 'A' });
   assert.throws(() => bets.advance(b.id), /concepts is with the owner/);
-  said(`${con.id}: B`);
-  await outbox.decide(con.id, 'answered', { viaChat: true, quote: `${con.id}: B`, answer: 'B', relay: 'ask' });
+  said(`${con.id}: go with B`);
+  await outbox.decide(con.id, 'answered', { viaChat: true, quote: `${con.id}: go with B`, answer: 'B', relay: 'ask' });
   bets.advance(b.id);
   const packs = await lib('packs');
   const html = fs.readFileSync(packs.portal(), 'utf8');
@@ -164,8 +164,8 @@ test('new screens need the owner preview; a large bet needs their spend decision
   assert.doesNotThrow(() => { try { bets.advance(b.id); } catch (e) { if (/new screens: show them/.test(e.message)) throw e; } }, 'the concepts pick stands in for the preview');
   const s = outbox.add(`Spend: ${b.title}`, { kind: 'spend', bet: b.id, detail: 'a guided tour' });
   assert.throws(() => bets.advance(b.id), /the spend is with the owner/);
-  said(`${s.id} go`);
-  await outbox.decide(s.id, 'approved', { viaChat: true, quote: `${s.id} go`, relay: 'ask' });
+  said(`${s.id} go, spend it`);
+  await outbox.decide(s.id, 'approved', { viaChat: true, quote: `${s.id} go, spend it`, relay: 'ask' });
   bets.advance(b.id);
   assert.equal(bets.get(b.id).stage, 'building');
 });

@@ -134,6 +134,7 @@ async function main() {
       console.error(`kit: could not read session spend: ${e.message}`);
     }
   }
+  if (f.viaChat || 'quote' in f) outbox.mayRelay(); // I-74: the owner's words, relayed only by the owner's own session
   switch (cmd) {
     case 'agenda': {
       const a = agenda.build({ loop: str(f.loop) || '' });

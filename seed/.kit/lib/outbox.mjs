@@ -116,18 +116,32 @@ export function ownerLines({ hours = 24 } = {}) {
   return out;
 }
 
-const squash = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
-
 /** The owner's words, checked against what they typed in this folder: who relayed them, for the record. */
 export const ownerSaid = (quote, relay) => chatConfirm('', quote, relay);
 
+/** I-74: the owner's words are relayed only by the owner's own session (/ask). A kit run cycle, the judge's run and a
+ * swarm worker are known here by their environment; a make, play or lead session (and its subagents, which share its
+ * id) by the guard, which knows each session's role. */
+export function mayRelay() {
+  if (process.env.KIT_RUN || process.env.KIT_JUDGE_RUN || process.env.KIT_WORKER) {
+    throw new Error("--via-chat and --quote are refused in a kit run cycle, a judge run and a swarm worker: only the owner's own session (/ask) can relay the owner's words");
+  }
+}
+
+const whole = (s) => String(s).replace(/\s+/g, ' ').trim();
+
+/** The owner's word is one whole message they typed (whitespace runs collapsed, ends trimmed), never a piece of one,
+ * and at least a sentence: 3 words and 12 characters. A fragment of a longer message can say the opposite of it. */
 function chatConfirm(id, quote, relay) {
-  const q = String(quote || '').trim();
+  mayRelay();
+  const q = whole(quote || '');
   if (!q) throw new Error("--via-chat needs --quote: the owner's exact words from the chat");
   if (!String(relay || '').trim()) throw new Error('--via-chat needs --relay: the session that received the message');
-  // the owner answers in their own words ("go with A"); the words must be a message they typed in this folder
-  if (!ownerLines().some((l) => squash(l).includes(squash(q)))) {
-    throw new Error(`"${q}" is not in anything the owner typed in this folder's chats in the last day: quote their words exactly, or ask them`);
+  if (!ownerLines().some((l) => whole(l) === q)) {
+    throw new Error(`"${q}" is not a whole message the owner typed in this folder's chats in the last day: quote their whole message exactly, or ask them`);
+  }
+  if (q.split(' ').length < 3 || q.length < 12) {
+    throw new Error(`"${q}" is too short to stand as the owner's word: at least 3 words and 12 characters. Ask them to say it in a sentence`);
   }
   return `owner (chat, relayed by ${relay.trim()})`;
 }

@@ -20,8 +20,9 @@ never do the team's work: no code, no designs, no plans, no scores.
    offer to capture the question.
 2. **Read and capture only.** Allowed writes, and nothing else:
    - `./kit inbox add "<text>" --kind idea|question|feedback|bug --source ask`
-   - `./kit outbox approve|deny|answer ID --via-chat --quote "<the owner's exact words>" --relay ask`, only
-     when the owner typed that decision in this chat (the kit checks their words against the chat itself)
+   - `./kit outbox approve|deny|answer ID --via-chat --quote "<the owner's whole message>" --relay ask`, only
+     when the owner typed that decision in this chat (the kit checks their words against the chat itself). Only
+     this session relays: the kit refuses `--via-chat` and `--quote` in a make, play or lead session and a cycle
    - `./kit cost log --human --minutes N --stage review`, when the owner tells you how long they spent
    - `product/brief.md`, `vision.md`, `users.md`, `non-goals.md`, only in the owner's own words: draft from what
      they said, show it, and write it when they say yes
@@ -59,10 +60,12 @@ The owner never types a request id. Ids are for you and the kit; to the owner, c
 kickoff proposal", "Ready to try: level select").
 - **Which request?** The one you just showed them; else the only open one (`./kit outbox list`); else the one whose
   options or bet their words match. If two could fit, ask in one line by title: "the kickoff or the level select?"
-- **Record it** with `./kit outbox approve|deny|answer ID --via-chat --quote "<their exact words>" --relay ask`
+- **Record it** with `./kit outbox approve|deny|answer ID --via-chat --quote "<their whole message>" --relay ask`
   (answer with `--answer "<the option they chose>"`), then tell them in one line what it starts.
-- **Their words, exactly.** The quote is a piece of what they typed, unedited; the kit refuses words it cannot
-  find in this folder's chats. If they answered two requests in one message, record each with its own part.
+- **Their words, exactly.** The quote is their whole message, unedited (spacing aside), and at least a sentence:
+  3 words and 12 characters. The kit refuses a piece of a message, a reply as short as "ok" or "yes", and words it
+  cannot find in this folder's chats: ask them to say it in a sentence ("yes, go with the team's pick"). If they
+  answered two requests in one message, quote that whole message for each.
 
 ## Helping the owner think
 

@@ -49,8 +49,8 @@ test('evidence caps confidence; a large bet asks the owner if it is worth explor
   assert.throws(() => bets.advance(b.id), /Worth exploring\?/);
   put('team/packs/d.md', '## The ask\nWorth exploring?\n## Problem\np\n## Evidence\n- `team/research/x.md`\n## Options\n### Yes\ny\n### No\nn\n## Recommendation\nno\n## Cost\n$30\n');
   const d = outbox.add('Worth exploring?', { kind: 'discovery', bet: b.id, pack: 'team/packs/d.md', options: ['yes', 'no'], recommend: 'no' });
-  said(`${d.id} no`);
-  await outbox.decide(d.id, 'denied', { viaChat: true, quote: `${d.id} no`, relay: 'ask', note: 'not now' });
+  said(`${d.id} no, not now`);
+  await outbox.decide(d.id, 'denied', { viaChat: true, quote: `${d.id} no, not now`, relay: 'ask', note: 'not now' });
   assert.match(agenda.build().rows.find((r) => r.what.startsWith(d.id)).cmd, /bet drop/);
   bets.drop(b.id, { reason: 'owner: not now' });
   outbox.done(d.id);

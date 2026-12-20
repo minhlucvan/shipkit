@@ -740,7 +740,7 @@ async function relayingCycle(args) {
 test('a kit run cycle that runs inbox add --via-chat with the owner\'s whole message is refused, and nothing is written', async () => {
   const quote = 'raise the cap to 20 lines, please';
   const { kit, said } = await relayingCycle(['inbox', 'add', quote, '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', quote, '--relay', 'ask']);
-  assert.match(said, /^1\n/, said);
+  assert.match(said, /^[1-9]\d*\n/, said);
   assert.match(said, RELAY_REFUSED);
   assert.doesNotMatch(kit('inbox', 'list', '--all'), /raise the cap/);
 });
@@ -752,7 +752,7 @@ test('a kit run cycle that runs outbox approve --via-chat is refused, and the re
     id = k('outbox', 'add', 'Raise the cap?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').match(/R-\d{8}-\d\d/)[0];
     return ['outbox', 'approve', id, '--via-chat', '--quote', quote, '--relay', 'ask'];
   });
-  assert.match(said, /^1\n/, said);
+  assert.match(said, /^[1-9]\d*\n/, said);
   assert.match(said, RELAY_REFUSED);
   assert.equal(JSON.parse(kit('outbox', 'show', id, '--json')).status, 'open');
 });

@@ -15,6 +15,8 @@ const unattended = () => Boolean(process.env.KIT_RUN || process.env.KIT_JUDGE_RU
 // the owner's Claude Code transcripts prove what they typed: no command redirects or edits them
 const CHATS = /\b(KIT_TRANSCRIPTS|CLAUDE_CONFIG_DIR)\s*=|(>>?|\btee\b|\bcp\b|\bmv\b|\brm\b|\bsed\s+-i\b)[^|;&]*\.claude\/projects\//;
 const OWNER_ONLY = /\boutbox\s+(approve|deny|answer)\b|\brepo\s+link\b/;
+// I-74: the owner's words are relayed only from the owner's own session (/ask), never a loop's or a worker's
+const RELAY = /(^|\s)--(via-chat|quote)(\s|=|$)/;
 // Paths are matched from the project root only ("./team/ledger/", not "seed/team/ledger/"), so a project that develops
 // a kit in a subfolder is not blocked, and the running kit is still protected.
 const WRITES_INTO = /(>>?|\btee\b|\bcp\b|\bmv\b|\brm\b|\btruncate\b|\bsed\s+-i\b|\bperl\s+-[a-z]*i)[^|;&]*?(^|[\s'"=])(\.\/)?(team\/(ledger|bets)\/|team\/(config|repos)\.json|\.kit\/(?!state\/))/;
@@ -57,9 +59,13 @@ function asPlayer(call, rootDir) {
 function decide(call, rootDir) {
   const t = call.tool_name;
   const i = call.tool_input || {};
-  if (roleOf(call, rootDir) === 'play') {
+  const role = roleOf(call, rootDir);
+  if (role === 'play') {
     const w = asPlayer(call, rootDir);
     if (w) return w;
+  }
+  if (t === 'Bash' && RELAY.test(String(i.command || '')) && (role || unattended())) {
+    return `only the owner's own session (/ask) can relay the owner's words: --via-chat and --quote are refused in a ${role ? `${role} session` : 'kit run cycle or a swarm worker'}`;
   }
   if (['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(t)) {
     const p = path.relative(rootDir, path.resolve(rootDir, i.file_path || i.notebook_path || ''));
