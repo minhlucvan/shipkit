@@ -111,8 +111,9 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
 async function told() {
   try {
     const packs = await import('./packs.mjs');
+    const lines = packs.notify();
     packs.portal();
-    return packs.notify();
+    return lines;
   } catch {
     return [];
   }
@@ -123,10 +124,11 @@ export async function run({ dryRun = false, budget } = {}) {
   const c = config();
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
-  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, told: await told() };
+  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  (await import('./doorbell.mjs')).runFailed(r.ok ? null : r.result || `exit ${r.exit}`); // a failed run stops the loop until one works
   return { ran: true, ...r, told: await told() };
 }
 

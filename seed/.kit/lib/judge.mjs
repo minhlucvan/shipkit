@@ -316,11 +316,21 @@ export async function run(bet, { kind }) {
   }
 }
 
+/** Why a bet cannot go to the owner to try (empty: it can): it must exist, be judged, and hold the judge's product
+ * pass since its build (re)started. `kit deliver` and every release request ask this one question. */
+export function undeliverable(bet) {
+  const b = bets.all().find((x) => x.id === bet);
+  if (!b) return [`no bet ${bet}`];
+  if (b.stage !== 'judged') return [`${bet} is ${b.stage}: only a judged bet is delivered`];
+  if (latest(bet, 'product')?.verdict !== 'pass') return [`${bet} has no product pass from the judge since its build started: kit judge run ${bet} --kind product`];
+  return [];
+}
+
 /** Hand a judged bet to the owner. */
 export function deliver(bet) {
+  const why = undeliverable(bet);
+  if (why.length) throw new Error(why.join('; '));
   const b = bets.get(bet);
-  if (b.stage !== 'judged') throw new Error(`${bet} is ${b.stage}: only a judged bet is delivered`);
-  const c = config();
   const p = latest(bet, 'product');
   const detail = [
     `What: ${b.problem}`,

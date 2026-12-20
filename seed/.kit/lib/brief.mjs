@@ -4,6 +4,7 @@
 import * as agenda from './agenda.mjs';
 import * as vault from './vault.mjs';
 import * as bets from './bets.mjs';
+import * as doorbell from './doorbell.mjs';
 import * as inbox from './inbox.mjs';
 import * as judge from './judge.mjs';
 import * as ledger from './ledger.mjs';
@@ -53,6 +54,7 @@ export function build({ days = 7 } = {}) {
     spend: ledger.summary({ by: 'stage', days }),
     spentToday: ledger.spentToday(),
     loopTop: agenda.build().rows[0] || null,
+    stopped: doorbell.stops()[0] || null,
     days,
   };
 }
@@ -78,6 +80,15 @@ export function render(b) {
   );
   out.push(`Your feedback waiting to be worked: ${b.feedbackOpen}`);
   out.push(`Spent: ${usd(b.spend.total.usd)} over ${b.days} days, ${usd(b.spentToday)} today; your time ${b.spend.total.ownerMinutes} min`);
-  if (b.loopTop) out.push(`Loop is on: P${b.loopTop.p} ${b.loopTop.what}`);
+  if (b.stopped) out.push(`Loop is stopped: ${b.stopped.why}. ${b.stopped.how}`);
+  else if (b.loopTop) out.push(`Loop is on: P${b.loopTop.p} ${b.loopTop.what}`);
   return out.join('\n');
+}
+
+/** The scorecard as the owner reads it: one line each, lessons in words. */
+export function renderScorecard(s) {
+  const word = (k, v) => (v == null ? '-' : k === 'lessons' ? `${v.open} open, ${v.absorbed} absorbed` : typeof v === 'number' ? +v.toFixed(3) : v);
+  const rows = Object.entries(s).filter(([k]) => k !== 'calibration').map(([k, v]) => `${k.padEnd(18)} ${word(k, v)}`);
+  const cal = s.calibration;
+  return [...rows, `calibration        confidence x${cal.confidenceFactor.toFixed(2)}${cal.active ? '' : ' (not active yet)'}, cost x${cal.costRatio?.toFixed(2) ?? '-'}`].join('\n');
 }

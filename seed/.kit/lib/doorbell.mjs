@@ -49,11 +49,12 @@ export function ring({ items = [], stopped = null, rung = [] } = {}) {
   if (!keys.length) return null;
   const halt = stop ? `The team stopped: ${stop.why}. ${stop.next}` : '';
   if (!fresh.length) return { say: halt, land: '#banner', keys };
-  const wants = fresh.map((r) => kind(r)[0]);
+  const trim = (t) => (t.length <= 40 ? t : `${t.slice(0, 40).replace(/\s+\S*$/, '')}…`);
+  const named = (w) => fresh.filter((r) => kind(r)[0] === w).map((r) => trim(r.title));
   const say =
     fresh.length === 1
       ? kind(fresh[0])[1](fresh[0])
-      : `${fresh.length} things wait for you: ${COUNT.filter(([w]) => wants.includes(w)).map(([w, s]) => `${wants.filter((x) => x === w).length} ${s}`).join(', ')}.`;
+      : `${fresh.length} things wait for you: ${COUNT.filter(([w]) => named(w).length).map(([w, s]) => `${named(w).length} ${s} (${named(w).join(', ')})`).join(', ')}.`;
   return { say: [say, halt].filter(Boolean).join(' '), land: fresh.length === 1 && !stop ? `#${fresh[0].id}` : '#turn', keys };
 }
 
@@ -62,16 +63,35 @@ export function stopState() {
   const cap = config().budget.perDayUsd;
   const spent = ledger.spentToday();
   if (spent < cap) return null;
-  return { why: `daily budget spent: ${usd(spent)} of ${usd(cap)}`, next: "It starts again tomorrow, or raise today's cap.", how: "It starts again tomorrow, or raise today's cap in team/config.json.", day: localDate(), key: cap };
+  return { why: `daily budget spent: ${usd(spent)} of ${usd(cap)}`, next: "It starts again tomorrow, or raise today's cap.", how: `It starts again tomorrow, or raise today's cap (now ${usd(cap)}) and the team goes on today.`, day: localDate(), key: cap };
+}
+
+const PROVIDER = /\b40[12]\b|insufficient|balance|credit|quota|billing|unauthori[sz]ed|api key|rate.?limit|overloaded/i;
+
+/** A run that failed stops the loop until one works: remember why (`kit run` calls this with the run's last output
+ * line, or with nothing to clear it). */
+export function runFailed(output) {
+  const state = read();
+  const line = output == null ? null : String(output).trim().split('\n').filter(Boolean).at(-1) || 'no output';
+  const next = { ...state, failed: line == null ? undefined : { line: line.slice(0, 160), day: localDate() } };
+  fs.mkdirSync(path.dirname(STATE()), { recursive: true });
+  fs.writeFileSync(STATE(), JSON.stringify(next));
 }
 
 /** Every stop now, as the agenda's P0 rows see them: each protected file with an uncommitted edit (keyed by its
- * file), then today's budget. `next` ends the notification, `how` the portal's banner. */
+ * file), a run that failed (keyed by its reason), then today's budget. `next` ends the notification, `how` the
+ * portal's banner. */
 export function stops() {
   const resume = 'It starts again when you commit or revert it.';
   const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}` }));
-  return [...edits, stopState()].filter(Boolean);
+  const f = read().failed;
+  const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start the team again.' : "Look at the last run's output, then start the team again.");
+  const failed = f && { why: `the last run failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.line}` };
+  return [...edits, failed, stopState()].filter(Boolean);
 }
+
+/** The ids the last ring named: the portal marks them new at #turn. */
+export const lastRung = () => read().last || [];
 
 /** The osascript line: the spoken text is cut to fit, the door's path never is. */
 export function script({ say, title, door }) {
@@ -110,7 +130,8 @@ export function bell({ items = [], desktop = true, dir, show = desktopShow }) {
   const stopped = stops().find((s) => !state.rung.includes(stopKey(s))) || null;
   const got = ring({ items, stopped, rung: state.rung });
   const next = { ...state, cycle: ledger.cycles().length };
-  if (got) Object.assign(next, { rung: [...state.rung, ...got.keys], at: now() });
+  const named = got ? got.keys.filter((k) => !k.startsWith('stop:')) : [];
+  if (got) Object.assign(next, { rung: [...state.rung, ...got.keys], at: now() }, named.length ? { last: named } : {});
   fs.mkdirSync(path.dirname(STATE()), { recursive: true });
   fs.writeFileSync(STATE(), JSON.stringify(next));
   if (!got) return [];

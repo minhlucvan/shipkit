@@ -283,7 +283,7 @@ async function main() {
     }
     case 'scorecard': {
       const s = brief.scorecard();
-      return print(f.json ? s : Object.entries(s).filter(([k]) => k !== 'calibration').map(([k, v]) => `${k.padEnd(18)} ${v == null ? '-' : typeof v === 'number' ? +v.toFixed(3) : v}`).concat(`calibration        confidence x${s.calibration.confidenceFactor.toFixed(2)}${s.calibration.active ? '' : ' (not active yet)'}, cost x${s.calibration.costRatio?.toFixed(2) ?? '-'}`).join('\n'), f.json);
+      return print(f.json ? s : brief.renderScorecard(s), f.json);
     }
     case 'bet': {
       const id = rest[0];
