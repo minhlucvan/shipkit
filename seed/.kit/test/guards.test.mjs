@@ -209,6 +209,21 @@ test('a Chrome that never opens its port: a named state, the browser and not the
   assert.ok(Date.now() - t0 < 8000, 'it gave up at the ceiling, not at a fixed 10 s');
 });
 
+// I-20261220-76: browse is not a temp leak: every call reuses the project's one profile folder, and adds nothing to TMPDIR
+test('two browse calls reuse one profile folder in the project and leave nothing in TMPDIR', () => {
+  const empty = tempDir('kit-browse-tmp-');
+  const chromeBin = fakeChrome('reuse-chrome', 0);
+  const call = () => spawnSync(process.execPath, [path.join(SEED, '.kit', 'cli.mjs'), 'browse', 'eval 1+1'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_CHROME: chromeBin, KIT_CHROME_WAIT_S: '4', TMPDIR: empty } });
+  const state = path.join(tmp, '.kit/state');
+  for (const n of [1, 2]) {
+    const r = call();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(fs.existsSync(path.join(state, 'browser')), `call ${n}: the profile is kept`);
+    assert.deepEqual(fs.readdirSync(state).filter((f) => /browser/.test(f)), ['browser'], `call ${n}: one profile folder`);
+  }
+  assert.deepEqual(fs.readdirSync(empty), [], 'nothing in TMPDIR');
+});
+
 test('kit replay reports a browser that did not start as its own finding, a failure that is not the code', async () => {
   const { render } = await lib('replay');
   const text = render({ ok: false, browser: 'Chrome did not start in 60 s: the machine is busy, or Chrome is missing or broken', results: [] });
