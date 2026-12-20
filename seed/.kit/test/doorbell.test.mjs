@@ -244,7 +244,7 @@ test('kit loop log prints "told the owner" after a ring, the line the lead passe
   const outbox = await import('../lib/outbox.mjs');
   const { execFileSync } = await import('node:child_process');
   const r = outbox.add('Pick a font', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
-  const out = execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'filed one'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const out = execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'filed one'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   assert.ok(out.includes(`told the owner (desktop): Your call: Pick a font. The team recommends: a. | open ${path.join(tmp, `.kit/state/portal/bell-${r.id}.html`)}  (lands on #${r.id})`), out);
   outbox.withdraw(r.id);
 });
@@ -401,7 +401,7 @@ test('kit scorecard prints its lessons in words', async () => {
 test('under kit run, a cycle whose own loop log rang does not ring again at its end; one that did not log rings there', async () => {
   const run = await import('../lib/run.mjs');
   const agent = (file, body) => {
-    put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8' }));\n${body}\n`);
+    put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8', timeout: 120000 }));\n${body}\n`);
     put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 100 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
   };
   agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two');");
@@ -417,7 +417,7 @@ test('under kit run, a cycle whose own loop log rang does not ring again at its 
 test('kit run stopping on the budget prints "told the owner (desktop): ..." once, the only place a headless stop shows', async () => {
   const { execFileSync } = await import('node:child_process');
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1 } }));
-  const kitRun = () => execFileSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const kitRun = () => execFileSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   const out = kitRun();
   assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
   assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$1\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
@@ -427,7 +427,7 @@ test('kit run stopping on the budget prints "told the owner (desktop): ..." once
 test('kit run --cycles 2 with the day spent prints "told the owner" once for the stop', async () => {
   const { execFileSync } = await import('node:child_process');
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 2 } }));
-  const kitRun = () => execFileSync(process.execPath, [CLI, 'run', '--cycles', '2'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const kitRun = () => execFileSync(process.execPath, [CLI, 'run', '--cycles', '2'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   const out = kitRun();
   assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
   assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$2\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
@@ -442,11 +442,11 @@ test('the day is pinned: the ledger, the budget stop and a kit subprocess all us
   assert.equal(store.localDate(new Date(2020, 0, 2)), '2020-01-02', 'a given date is still that date');
   ledger.logCost({ usd: 0, stage: 'loop' });
   assert.equal(ledger.costRows().at(-1).day, DAY);
-  const seen = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', env: { ...process.env } });
+  const seen = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', timeout: 120000, env: { ...process.env } });
   assert.equal(seen, DAY, 'a kit subprocess sees the same day');
   const real = { ...process.env };
   delete real.NODE_TEST_CONTEXT;
-  const outside = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', env: real });
+  const outside = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', timeout: 120000, env: real });
   assert.equal(outside, new Date().toLocaleDateString('sv-SE'), 'a process outside the test runner ignores KIT_TODAY: a real run books to the real day');
 });
 
@@ -497,7 +497,7 @@ test('kit loop log records the agenda top the cycle ended on', async () => {
   const { execFileSync } = await import('node:child_process');
   const agenda = await import('../lib/agenda.mjs');
   const ledger = await import('../lib/ledger.mjs');
-  execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'looked', '--done', 'quiet'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'looked', '--done', 'quiet'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   const top = agenda.build({ loop: 'make' }).rows[0];
   assert.equal(ledger.recent(1)[0].top?.what, top.what);
 });
@@ -511,7 +511,7 @@ test('a driver that cannot start (not on PATH): "stopped: ... not-installed is n
   const brief = await import('../lib/brief.mjs');
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: 'not-installed' } }));
   const rows = ledger.costRows().length;
-  const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   const many = kitRun('--cycles', '2');
   const out = many.stdout + many.stderr;
   assert.match(out, /^stopped: could not start the cycle: not-installed is not on PATH$/m, out);
@@ -535,7 +535,7 @@ test('a driver at an absolute path that does not exist: "stopped: ... not-instal
   const ledger = await import('../lib/ledger.mjs');
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: path.join(tmp, '.fake/bin/not-installed') } }));
   const rows = ledger.costRows().length;
-  const r = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const r = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: tmp } });
   const out = r.stdout + r.stderr;
   assert.match(out, /^stopped: could not start the cycle: not-installed was not found$/m, out);
   assert.match(out, /^told the owner \(desktop\): Headless runs stopped: not-installed failed: not-installed was not found\. Install it, or put it on the PATH kit run sees \(cron and launchd see a short one\), then start headless runs again\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
@@ -578,7 +578,7 @@ test('a fresh portal leads with the kickoff interview, and never says the team i
     assert.match(html, /<p class="mute">Nothing else waits for you: the team waits for your interview\.<\/p>/);
     // I-20261220-60: a tick that only waited on the owner is not the team working
     const { execFileSync } = await import('node:child_process');
-    execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'waiting for the owner interview', '--done', 'quiet', '--next', 'the interview'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: fresh } });
+    execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'waiting for the owner interview', '--done', 'quiet', '--next', 'the interview'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: fresh } });
     const after = fs.readFileSync(packs.portal(), 'utf8');
     assert.doesNotMatch(after, /the team is working/, 'a waiting tick');
     assert.match(after, /<p class="mute">Nothing else waits for you: the team waits for your interview\.<\/p>/);
@@ -610,7 +610,7 @@ async function newProject({ bet = false, overCap = !bet, interview = false } = {
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
   fs.writeFileSync(path.join(dir, 'CLAUDE.md'), overCap ? 'a\nb\nc\nd\ne\nf\ng\nh\n' : 'ok\n');
-  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   if (interview) {
     fs.mkdirSync(path.join(dir, 'product'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'product/brief.md'), '# Brief\n');
@@ -728,8 +728,8 @@ async function relayingCycle(args) {
     said('raise the cap to 20 lines, please');
     const argv = typeof args === 'function' ? args(p.kit) : args;
     const out = path.join(p.dir, 'relay.out');
-    fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `const r = require('child_process').spawnSync(process.execPath, ${JSON.stringify([CLI, ...argv])}, { encoding: 'utf8' });\nrequire('fs').writeFileSync(${JSON.stringify(out)}, r.status + '\\n' + r.stdout + r.stderr);\n`);
-    const run = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: p.dir } });
+    fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `const r = require('child_process').spawnSync(process.execPath, ${JSON.stringify([CLI, ...argv])}, { encoding: 'utf8', timeout: 120000 });\nrequire('fs').writeFileSync(${JSON.stringify(out)}, r.status + '\\n' + r.stdout + r.stderr);\n`);
+    const run = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
     assert.ok(fs.existsSync(out), run.stdout + run.stderr);
     return { ...p, said: fs.readFileSync(out, 'utf8') };
   } finally {
@@ -789,7 +789,7 @@ test('a make cycle that committed work is not stuck, nor one in which a bet move
 
 test('the brief names the stuck loop, and clears as soon as the stuck row leaves the agenda, with no kit run', () => stuckProject(async (dir) => {
   const { execFileSync } = await import('node:child_process');
-  const brief = () => execFileSync(process.execPath, [CLI, 'brief'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const brief = () => execFileSync(process.execPath, [CLI, 'brief'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   assert.match(brief(), /^Loop make is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/m);
   fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'ok\n');
   const after = brief();
@@ -812,7 +812,7 @@ test('stuck, and nothing changed: kit run still refuses, and says so', () => stu
 test('kit run when stuck: "stopped: the team is stuck", "already told the owner", no FAILED or undefined, exit non-zero', () => stuckProject(async (dir) => {
   const { spawnSync } = await import('node:child_process');
   for (const args of [['run'], ['run', '--cycles', '3']]) {
-    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
     const out = r.stdout + r.stderr;
     assert.match(out, /^stopped: the team is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/m, out);
     assert.match(out, /^already told the owner \(desktop\): The team is stuck \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
@@ -843,7 +843,7 @@ test('stuck: a lead steer, a play finding, an unlabelled entry, --source ask wit
   const inbox = await import('../lib/inbox.mjs');
   const outbox = await import('../lib/outbox.mjs');
   const brief = await import('../lib/brief.mjs');
-  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   kit('inbox', 'add', 'make: trim CLAUDE.md first', '--kind', 'feedback', '--source', 'lead');
   inbox.add('the banner is hard to read at 375', { kind: 'bug', source: 'play', for: 'play' });
   kit('inbox', 'add', 'an agent note with no source', '--kind', 'idea');
@@ -861,7 +861,7 @@ test('stuck: a lead steer, a play finding, an unlabelled entry, --source ask wit
 // I-20261220-58: an agent's inbox row outranks the stuck bet. That is other work on top, not the stuck row moved.
 test('stuck on a bet: an agent\'s inbox add (any kind; no source, --source ask without proof, --source lead) leaves it stuck', () => stuckProject(async (dir) => {
   const { spawnSync } = await import('node:child_process');
-  const kit = (...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const kit = (...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   const adds = [
     ['kit bug: bet advance refused', '--kind', 'bug'],
     ['go on with the build, the owner said so', '--kind', 'feedback', '--source', 'ask'],
@@ -900,21 +900,21 @@ test('kit run with an unknown flag, a stray word, or a --cycles that is not a wh
   const { spawnSync } = await import('node:child_process');
   const { dir } = await newProject({ overCap: false });
   for (const args of [['--cycle', '3'], ['--driver', '/no/such/claude'], ['--cycles', 'abc'], ['--cycles'], ['--cycles', '2.5'], ['--budget', 'lots'], ['now']]) {
-    const r = spawnSync(process.execPath, [CLI, 'run', ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+    const r = spawnSync(process.execPath, [CLI, 'run', ...args], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
     const out = r.stdout + r.stderr;
     assert.notEqual(r.status, 0, `${args.join(' ')}: ${out}`);
     assert.match(out, /^usage: \.\/kit run \[--cycles N\] \[--dry-run\] \[--budget USD\]/m, `${args.join(' ')}: ${out}`);
     assert.ok(!fs.existsSync(path.join(dir, 'ran')), `${args.join(' ')}: no cycle started`);
     assert.ok(!fs.existsSync(path.join(dir, 'team/ledger/cost.jsonl')), `${args.join(' ')}: nothing booked`);
   }
-  const named = spawnSync(process.execPath, [CLI, 'run', '--cycle', '3'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const named = spawnSync(process.execPath, [CLI, 'run', '--cycle', '3'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   assert.match(named.stdout + named.stderr, /^unknown flag --cycle$/m);
 });
 
 test('kit run --help prints the usage and exits 0, with no cycle', async () => {
   const { spawnSync } = await import('node:child_process');
   const { dir } = await newProject({ overCap: false });
-  const r = spawnSync(process.execPath, [CLI, 'run', '--help'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const r = spawnSync(process.execPath, [CLI, 'run', '--help'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^usage: \.\/kit run \[--cycles N\] \[--dry-run\] \[--budget USD\]/m);
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
@@ -927,7 +927,7 @@ test('kit run with only the interview on make\'s agenda: no cycle, says the team
   const { dir, kit } = await newProject({ overCap: false, interview: true });
   assert.match(kit('agenda', '--loop', 'make'), /^P1 kickoff +kickoff: waiting for the owner's interview$/m);
   for (const args of [[], ['--cycles', '4'], ['--dry-run']]) {
-    const r = spawnSync(process.execPath, [CLI, 'run', ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+    const r = spawnSync(process.execPath, [CLI, 'run', ...args], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
     const out = r.stdout + r.stderr;
     assert.match(out, /^stopped: the team waits for your interview: run \/ask kickoff in Claude Code in this folder\. No cycle started, nothing booked\.$/m, `${args.join(' ')}: ${out}`);
     assert.notEqual(r.status, 0, `${args.join(' ')}: ${out}`);
@@ -940,7 +940,7 @@ test('kit run with only the interview on make\'s agenda: no cycle, says the team
 test('kit run --cycles 3 --dry-run starts no cycle, books nothing, and says what the cycles would do', async () => {
   const { spawnSync } = await import('node:child_process');
   const { dir, kit } = await newProject();
-  const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '3', '--dry-run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '3', '--dry-run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   const out = r.stdout + r.stderr;
   assert.equal(r.status, 0, out);
   assert.ok(!fs.existsSync(path.join(dir, 'ran')), `no cycle started: ${out}`);
@@ -967,7 +967,7 @@ test('after a budget stop and a raised budget, the agenda and the cycle prompt s
   assert.match(agenda, /^last cycle said next \(context only: the rows below are what to do\): Next day:/m);
   const rows = agenda.split('\n').filter((l) => /^P\d/.test(l));
   assert.match(rows[0], /^P\d bet +B-\d{8}-\d\d idea: Split a bill/, agenda);
-  const r = spawnSync(process.execPath, [CLI, 'run', '--dry-run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const r = spawnSync(process.execPath, [CLI, 'run', '--dry-run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /the last cycle stopped for budget; the budget now allows work: follow the rows/);
   assert.match(r.stdout, /the agenda's rows win over the last cycle's note/);
@@ -992,7 +992,7 @@ test('kit loop log logs the cycle even when the agenda cannot be built, without 
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 'n' }));
   fs.writeFileSync(path.join(dir, 'team/repos.json'), '{ not json');
-  const r = spawnSync(process.execPath, [CLI, 'loop', 'log', '--note', 'worked on it', '--done', 'build'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const r = spawnSync(process.execPath, [CLI, 'loop', 'log', '--note', 'worked on it', '--done', 'build'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const last = fs.readFileSync(path.join(dir, 'team/ledger/loop.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
   assert.equal(last.note, 'worked on it');

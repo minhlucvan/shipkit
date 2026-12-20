@@ -25,7 +25,7 @@ if (kind === 'product' && process.env.FAKE_SLEEP_MS) await new Promise((r) => se
 if (kind === 'product' && process.env.FAKE_JUDGE === 'fail-exit') { console.log('Chrome would not start; no verdict'); process.exit(1); }
 const extra = kind === 'product' ? ['--scores', '${SCORES}', '--evidence', 'team/judge/' + bet + '/'] : [];
 if (kind === 'product') { fs.mkdirSync('team/judge/' + bet, { recursive: true }); fs.writeFileSync('team/judge/' + bet + '/notes.md', 'played every example'); }
-const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'judge', 'record', bet, '--kind', kind, '--verdict', 'pass', '--notes', kind + ': checked every example', ...extra], { encoding: 'utf8' });
+const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'judge', 'record', bet, '--kind', kind, '--verdict', 'pass', '--notes', kind + ': checked every example', ...extra], { encoding: 'utf8', timeout: 120000 });
 process.stdout.write(r.stdout + r.stderr);
 process.exit(r.status);
 `;
@@ -48,7 +48,7 @@ function reviewedProject() {
   put('product/vision.md', '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
   put('product/quality.md', QUALITY);
   put('product/journeys/split.md', '# Split\nGiven four friends and a bill of $83.10\nWhen they split it\nThen each sees an exact share in cents\n');
-  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { cwd: dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
   execFileSync('git', ['init', '-q'], { cwd: dir });
   kit('commit', '-m', 'the project');
   const id = kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S', '--journey', 'split').match(/B-\d{8}-\d{2}/)[0];
@@ -63,7 +63,7 @@ function reviewedProject() {
   return { dir, kit, id };
 }
 
-const kitRun = (dir, args = [], env = {}) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir, ...env } });
+const kitRun = (dir, args = [], env = {}) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir, ...env } });
 const verdicts = (dir, kind) => (fs.existsSync(path.join(dir, 'team/ledger/verdicts.jsonl')) ? fs.readFileSync(path.join(dir, 'team/ledger/verdicts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((v) => v.type === 'verdict' && v.kind === kind) : []);
 
 test('(i) kit run judges a reviewed bet itself: the product verdict is recorded and no cycle starts; the next kit run starts a cycle', () => {
@@ -134,7 +134,7 @@ test('(iv) kit run --dry-run says it would judge, and judges nothing', () => {
 
 test('(v) a cycle still runs with Bash(./kit judge record *) disallowed, and its agenda row is a wait while kit run judges', () => {
   const { dir, id } = reviewedProject();
-  const row = JSON.parse(execFileSync(process.execPath, [CLI, 'agenda', '--loop', 'make', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir, KIT_RUN: '1' } })).rows[0];
+  const row = JSON.parse(execFileSync(process.execPath, [CLI, 'agenda', '--loop', 'make', '--json'], { cwd: dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir, KIT_RUN: '1' } })).rows[0];
   assert.equal(row.cmd, 'log the cycle as quiet: kit run judges it before the next cycle', 'inside a cycle: a wait, which stuck skips');
   assert.equal(row.judge, id);
   // a project on the default (claude) driver: the cycle's command, as dry-run prints it without starting it

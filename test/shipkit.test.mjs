@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import { tempDir } from '../seed/.kit/test/tmp.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const shipkit = (...a) => execFileSync('node', [path.join(REPO, 'shipkit.mjs'), ...a], { encoding: 'utf8' });
-const kit = (dir, ...a) => spawnSync(path.join(dir, 'kit'), a, { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
+const shipkit = (...a) => execFileSync('node', [path.join(REPO, 'shipkit.mjs'), ...a], { encoding: 'utf8', timeout: 300000 });
+const kit = (dir, ...a) => spawnSync(path.join(dir, 'kit'), a, { cwd: dir, encoding: 'utf8', timeout: 300000, env: { ...process.env, KIT_ROOT: '' } });
 const tmp = () => tempDir('shipkit-');
 /** The rules file of a project's app (the repo whose rules have an app url), and that url. */
 function app(dir) {
@@ -160,7 +160,7 @@ test('kit check in a test project is green while something else holds the port i
   try {
     fs.rmSync(dir, { recursive: true, force: true });
     await project(dir, '--name', 'held', '--pack', 'node');
-    const r = spawnSync(path.join(dir, 'kit'), ['check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
+    const r = spawnSync(path.join(dir, 'kit'), ['check'], { cwd: dir, encoding: 'utf8', timeout: 300000, env: { ...process.env, KIT_ROOT: '' } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
   } finally {
     held?.close();
