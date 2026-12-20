@@ -13,11 +13,12 @@ import * as outbox from './outbox.mjs';
 import * as repos from './repos.mjs';
 import { config, readLog } from './store.mjs';
 
-/** The day budget in team/config.json now, so a raise is seen against a stuck episode's start (I-20261220-79). */
+/** The day budget in team/config.json now and what today spent, so a raise is seen against a stuck episode's start
+ * and a budget stop is checked against the spend (I-20261220-79). */
 function dayBudget() {
   try {
     const d = Number(config().budget.perDayUsd);
-    return Number.isFinite(d) ? { budget: d } : {};
+    return Number.isFinite(d) ? { budget: d, spent: ledger.spentToday() } : {};
   } catch {
     return {};
   }
