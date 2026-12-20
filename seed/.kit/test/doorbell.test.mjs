@@ -404,7 +404,7 @@ test('under kit run, a cycle whose own loop log rang does not ring again at its 
     put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8', timeout: 120000 }));\n${body}\n`);
     put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 100 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
   };
-  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two');");
+  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two', '--done', 'research');");
   const r = await run.run();
   assert.ok(r.ok, r.result);
   assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
@@ -547,8 +547,10 @@ test('a driver at an absolute path that does not exist: "stopped: ... not-instal
 // I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
 test('a stop after a recovery rings again: fail, a run that works, fail', async () => {
   const run = await import('../lib/run.mjs');
+  // the run that works logs its cycle, as a working cycle does: one that logs nothing is a quiet tick (I-84)
   const agent = (body, exit) => {
-    put('.fake/again.mjs', `process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
+    const log = exit ? '' : `import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [${JSON.stringify(CLI)}, 'loop', 'log', '--note', 'worked', '--done', 'build'], { timeout: 120000 });\n`;
+    put('.fake/again.mjs', `${log}process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
     put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/again.mjs')] } }));
   };
   agent('API Error: 402 Insufficient Balance\n', 1);
@@ -1150,7 +1152,14 @@ test('a silent driver (a cycle that writes no loop row) stops after 2 cycles wit
   const { dir, kit } = await newProject({ bet: true });
   const runs = path.join(dir, 'runs');
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n`);
-  const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '4'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  const kitRun = () => spawnSync(process.execPath, [CLI, 'run', '--cycles', '4'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  // each run stops at its quiet cycle, as a cycle that logged quiet stops it; the third is refused as stuck
+  for (const n of [1, 2]) {
+    const q = kitRun();
+    assert.match(q.stdout, /^stopped: the cycle was quiet: the cycle logged nothing$/m, q.stdout + q.stderr);
+    assert.equal(fs.readFileSync(runs, 'utf8').length, n);
+  }
+  const r = kitRun();
   assert.notEqual(r.status, 0, r.stdout + r.stderr);
   assert.equal(fs.readFileSync(runs, 'utf8').length, 2, 'two cycles ran, then it stopped');
   assert.match(r.stdout, /^stopped: the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill.*\(last cycle: the cycle logged nothing\)\. Tell the team what to do in \/ask\.$/m, r.stdout);
