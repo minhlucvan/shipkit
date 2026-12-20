@@ -2,6 +2,22 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.4 (2026-12-20)
+
+- **A signed-off kickoff stays signed off.** Closing the approved kickoff request (`outbox done`) no longer reads as
+  "came back: rework the proposal", so building can start (B-20261220-16). A kickoff you sent back still says rework.
+- **When the team is stuck, you are told.** After two cycles in a row cannot move the same work, the bell rings once
+  ("The team is stuck: …"), the portal's banner says so, `kit brief` says the loop is stuck, and `kit run` starts no
+  more paid cycles. It ends when the cause is fixed or when you answer in `/ask`. Only your own checked words count:
+  an agent's note or a label never clears it.
+- **No more silent stops.** A headless run whose model cannot even start (for example `claude` not on PATH under
+  cron) rings and shows like a failed run, and a new stop after a recovery rings again.
+- **A fresh project's portal says what to do first:** a "Start here" card for the kickoff interview, "the team is
+  working" only when a loop ran today, and new items listed first.
+- **Known gap:** your word clearing a stuck loop has no automated test yet, and play cannot play it; the kit's guard
+  refuses the fake transcript such a test needs. It lands with B-20261220-09 (test 11). A fixed cause, the other way
+  out, is tested.
+
 ## 2.9.3 (2026-12-20)
 
 - **A release reaches you only through `kit deliver`.** `outbox add --kind release` takes the same check as
