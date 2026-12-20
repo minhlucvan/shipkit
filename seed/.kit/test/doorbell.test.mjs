@@ -1078,3 +1078,67 @@ test('kit loop log logs the cycle even when the agenda cannot be built, without 
   assert.equal(last.note, 'worked on it');
   assert.equal(last.top, undefined);
 });
+
+// I-20261220-83: a cycle that commits its own bet's design doc moves that bet; the team writing it is not stuck
+async function designedBet() {
+  const { execFileSync } = await import('node:child_process');
+  const p = await newProject({ bet: true });
+  fs.mkdirSync(path.join(p.dir, 'product/journeys'), { recursive: true });
+  fs.writeFileSync(path.join(p.dir, 'product/journeys/split.md'), '# Split\nGiven four friends and a bill of $83.10\nWhen they split it\nThen each sees an exact share in cents\n');
+  const id = JSON.parse(p.kit('bet', 'list', '--json'))[0].id;
+  p.kit('bet', 'score', id, '--reach', '50', '--impact', '0.5', '--confidence', '0.9', '--cost-usd', '0.3', '--sources', 'bench', '--evidence', 'proven');
+  p.kit('bet', 'advance', id);
+  p.kit('bet', 'set', id, '--journey', 'split', '--ui', 'none', '--done-when', 'true');
+  p.kit('bet', 'advance', id);
+  execFileSync('git', ['init', '-q'], { cwd: p.dir });
+  p.kit('commit', '-m', 'the project');
+  const top = () => JSON.parse(p.kit('agenda', '--loop', 'make', '--json')).rows[0];
+  assert.match(top().what, new RegExp(`^${id} designed: Split a bill`), JSON.stringify(top()));
+  return { ...p, id, top };
+}
+const stuckOnDesigned = /^Loop make is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d designed: Split a bill/m;
+
+test('a bet at designed: two cycles that each commit its design doc are not stuck', async () => {
+  const { dir, kit, id } = await designedBet();
+  fs.mkdirSync(path.join(dir, 'team/design'), { recursive: true });
+  for (const n of [1, 2, 3]) {
+    fs.writeFileSync(path.join(dir, `team/design/${id}.md`), `# Split a bill\n\nThe rounding, part ${n}: each share rounds down; the cents left go to the first payers.\n`);
+    kit('loop', 'log', '--note', `Wrote part ${n} of the design.`, '--done', 'quiet');
+    kit('commit', '-m', `${id}: the design, part ${n}`);
+  }
+  assert.doesNotMatch(kit('brief'), stuckOnDesigned);
+});
+
+test('a bet at designed: two cycles that each change its design doc and research doc, the commit at the end, are not stuck', async () => {
+  const { dir, kit, id } = await designedBet();
+  for (const d of ['design', 'research']) fs.mkdirSync(path.join(dir, `team/${d}`), { recursive: true });
+  kit('loop', 'log', '--note', 'Read the journey.', '--done', 'quiet');
+  for (const [n, d] of [[1, 'design'], [2, 'research'], [3, 'design']]) {
+    fs.writeFileSync(path.join(dir, `team/${d}/${id}.md`), `# Split a bill\n\nPart ${n}: each share rounds down; the cents left go to the first payers.\n`);
+    kit('loop', 'log', '--note', `Wrote part ${n} of the ${d} doc.`, '--done', 'quiet');
+  }
+  kit('commit', '-m', `${id}: the design and research docs`);
+  assert.doesNotMatch(kit('brief'), stuckOnDesigned);
+});
+
+test('a bet at designed: two cycles that change another bet\'s design doc still go stuck', async () => {
+  const { dir, kit } = await designedBet();
+  fs.mkdirSync(path.join(dir, 'team/design'), { recursive: true });
+  kit('loop', 'log', '--note', 'Read the journey.', '--done', 'quiet');
+  for (const n of [1, 2, 3]) {
+    fs.writeFileSync(path.join(dir, 'team/design/B-20991231-01.md'), `# Another\n\nPart ${n}.\n`);
+    kit('loop', 'log', '--note', `Wrote part ${n} of another design.`, '--done', 'quiet');
+  }
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+test('a bet at designed: two cycles of only inbox churn on it still go stuck', async () => {
+  const { kit, id } = await designedBet();
+  for (const n of [1, 2, 3]) {
+    const item = kit('inbox', 'add', `${id}: check the rounding (${n})`, '--kind', 'bug').match(/I-\d{8}-\d\d/)[0];
+    kit('inbox', 'done', item, '--note', 'checked');
+    kit('loop', 'log', '--note', `Checked the rounding (${n}).`, '--done', 'quiet');
+    kit('commit', '-m', `${id}: checked the rounding (${n})`);
+  }
+  assert.match(kit('brief'), stuckOnDesigned);
+});
