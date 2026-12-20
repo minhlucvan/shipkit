@@ -69,23 +69,24 @@ export const LOOPS = ['make', 'play', 'lead'];
 
 /** `top`: the agenda's top row for this loop as the cycle ended (`kit loop log` passes it), so a loop that keeps
  * failing to move the same work shows from the loop log alone. `waits`: that row is waiting, not work (a quiet or
- * stop row). */
-export function logCycle({ note, done = [], next = '', loop = 'make', top } = {}) {
+ * stop row). `mark` and `moved` (progress.mjs): the work's state at this tick, and whether work moved since the last. */
+export function logCycle({ note, done = [], next = '', loop = 'make', top, mark, moved } = {}) {
   if (!String(note || '').trim()) throw new Error('loop log needs --note: what changed, what was decided, what was learned');
   if (!LOOPS.includes(loop)) throw new Error(`--loop must be one of ${LOOPS.join(', ')}`);
   const at = top && { p: top.p, kind: top.kind, what: top.what, waits: /^(log the cycle|stop)/.test(top.cmd || '') };
-  return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim(), ...(at ? { top: at } : {}) });
+  return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim(), ...(at ? { top: at } : {}), ...(mark ? { mark } : {}), ...(moved !== undefined ? { moved } : {}) });
 }
 
-/** The team is stuck: the last two cycles of a loop did nothing (no stage in their done list) while the same work,
- * not a wait, sat on top of its agenda. Read from the loop log, so interactive loops count too. The one rule the
- * banner, the brief, the bell and `kit run` share. A loop's episode ends when the owner's proven word arrives after
- * it (an inbox entry with the owner's quote, or a decision the owner made: never a source label or an agent closing
- * an item), or when the stuck row has left `rows`, that loop's agenda now (`kit run` passes it with `loop`): the
- * cause was fixed. Another row outranking it (an agent's inbox entry) is not. Ended episodes are remembered per
+/** The team is stuck: the last two cycles of a loop changed nothing (no stage in their done list, and no work moved:
+ * no commit of work, no bet moved stage, no verdict, no item closed) while the same work, not a wait, sat on top of
+ * its agenda. The play loop never counts: a round is its work. Read from the loop log, so interactive loops count
+ * too. The one rule the banner, the brief, the bell and `kit run` share. A loop's episode ends when the owner's proven
+ * word arrives after it (an inbox entry with the owner's quote, or a decision the owner made: never a source label or
+ * an agent closing an item), or when the stuck row has left `rows`, that loop's agenda now (`kit run` and the brief
+ * pass it with `loop`, agenda.settleStuck): the cause was fixed. Another row outranking it (an agent's inbox entry) is not. Ended episodes are remembered per
  * loop, so everyone sees the end. */
 export function stuck({ loop: only, rows } = {}) {
-  const idle = (c) => (c.done || []).every((d) => ['quiet', 'stopped'].includes(d));
+  const idle = (c) => c.moved !== true && (c.done || []).every((d) => ['quiet', 'stopped'].includes(d));
   const work = (c) => c.top && c.top.p <= 2 && !c.top.waits && !['budget', 'protected', 'winddown', 'quiet'].includes(c.top.kind);
   const owner = (by) => /^owner \(/.test(by || '');
   let ended = {};
@@ -94,6 +95,7 @@ export function stuck({ loop: only, rows } = {}) {
     if (e && typeof e === 'object') ended = e;
   } catch {}
   for (const loop of only ? [only] : LOOPS) {
+    if (loop === 'play') continue;
     const [a, b] = cycles().filter((c) => (c.loop || 'make') === loop).slice(-2);
     if (!(a && b && idle(a) && idle(b) && work(a) && work(b) && a.top.what === b.top.what)) continue;
     const since = b.ts;

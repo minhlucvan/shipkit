@@ -118,10 +118,11 @@ export function stops() {
   return [...edits, failed, budget && { ...budget, halts: true }, ...stuck].filter(Boolean);
 }
 
-/** What the bell said for a stop it already rang, and its door; none if it never rang it. */
+/** A stop the bell already rang: its name and its door, to say it was told (never the whole line again); none if it
+ * never rang it. */
 export function rung(stop, dir) {
   if (!read().rung.includes(stopKey(stop))) return [];
-  return [ring({ stopped: stop }).say, `open ${file(dir, 'bell-banner.html')}  (lands on #banner)`];
+  return [stop.say || 'The team stopped', `open ${file(dir, 'bell-banner.html')}  (lands on #banner)`];
 }
 
 /** The ids the last ring named: the portal marks them new at #turn. */

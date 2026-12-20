@@ -139,8 +139,8 @@ async function told() {
 }
 
 /** A run's result line, then what the doorbell told the owner, in the line the lead forwards to the phone. A stop
- * the owner was told of before (stuck rings at the cycle's own loop log) still says what they were told (`said`). */
-export const withTold = (text, ...rs) => [text, ...rs.map((r) => (r?.told?.length ? r.told : r?.said)).filter((t) => t?.length).map((t) => `told the owner (desktop): ${t.join(' | ')}`)].join('\n');
+ * the owner was told of before (stuck rings at the cycle's own loop log) says so, never the told line again. */
+export const withTold = (text, ...rs) => [text, ...rs.filter((r) => r?.told?.length || r?.said?.length).map((r) => (r.told?.length ? `told the owner (desktop): ${r.told.join(' | ')}` : `already told the owner (desktop): ${r.said.join(' | ')}`))].join('\n');
 
 /** One cycle's lines in `kit run --cycles N`. */
 export const cycleLines = (r, i) => `cycle ${i} ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)}\n${(r.result || '').trim().split('\n').slice(-6).join('\n')}\n`;
@@ -162,7 +162,7 @@ export async function run({ dryRun = false, budget } = {}) {
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
   if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
   // the cause fixed ends a stuck episode: the stuck row is gone from the loop's agenda (ledger.stuck remembers it)
-  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, rows: (await import('./agenda.mjs')).build({ loop }).rows });
+  (await import('./agenda.mjs')).settleStuck();
   // kit run runs the make loop: another loop being stuck shows on the banner, and does not stop it
   const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
   if (stuck) return { ran: false, halts: true, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told(), said: rung(stuck, (await import('./packs.mjs')).DIR) }) };

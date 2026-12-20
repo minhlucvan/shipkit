@@ -8,7 +8,7 @@ import { root } from './store.mjs';
 
 const SECRET = /(^|\/)(\.env(\..+)?|.+\.(pem|key|p12|pfx|keystore)|id_(rsa|ed25519|ecdsa)[^/]*|credentials[^/]*|secrets?\.[^/]+|\.npmrc|\.pypirc)$/i;
 // what ./kit writes all the time, and the repos (each its own git): not "uncommitted work" for a gate
-const KIT_STATE = ['team/ledger', 'team/bets', 'team/judge', '.kit/state', 'repos'];
+export const KIT_STATE = ['team/ledger', 'team/bets', 'team/judge', '.kit/state', 'repos'];
 
 const status = (name) => {
   const ex = name === '.' ? ['.', ...KIT_STATE.map((d) => `:(exclude)${d}`)] : ['.'];

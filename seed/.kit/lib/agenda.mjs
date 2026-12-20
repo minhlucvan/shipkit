@@ -97,6 +97,12 @@ export function build({ loop = '' } = {}) {
 
 export { protectedEdits };
 
+/** End each stuck episode whose row has left its loop's agenda: the cause was fixed (ledger.stuck remembers it).
+ * kit run and the brief call it, so the owner's view clears without a run. */
+export function settleStuck() {
+  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, rows: build({ loop }).rows });
+}
+
 export function render(a) {
   const out = [];
   if (a.lastNext) out.push(`last cycle said next: ${a.lastNext}`);
