@@ -339,6 +339,9 @@ test('a run that fails stops the loop: it rings once, shows at #banner with what
   assert.doesNotMatch(text, /Loop is on/);
   assert.deepEqual((await run.run()).told, [], 'the same failure rings once');
   agent('done\n', 0);
+  // I-87: while the stop holds kit run starts no cycle; a cycle logged in an open session lifts the hold
+  assert.match((await run.run()).reason, /^headless runs are stopped: /);
+  (await import('../lib/ledger.mjs')).logCycle({ note: 'topped up the account; checked by hand', done: ['build'] });
   assert.ok((await run.run()).ok);
   assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works on the same driver clears the stop');
 });
@@ -557,6 +560,8 @@ test('a stop after a recovery rings again: fail, a run that works, fail', async 
   assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/);
   assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
   agent('done\n', 0);
+  // I-87: a cycle logged in an open session lifts the hold, then a run that works recovers
+  (await import('../lib/ledger.mjs')).logCycle({ note: 'topped up the account; checked by hand', done: ['build'] });
   assert.ok((await run.run()).ok);
   agent('API Error: 402 Insufficient Balance\n', 1);
   assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/, 'a new stop after a recovery rings again');
