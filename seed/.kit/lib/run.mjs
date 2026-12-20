@@ -140,7 +140,14 @@ export async function run({ dryRun = false, budget } = {}) {
   if (stuck) return { ran: false, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told() }) };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
-  const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  let r;
+  try {
+    r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  } catch (e) {
+    // a driver that cannot start (not on PATH, as under cron or launchd) is a failed run, told like one
+    if (!/^could not start /.test(e.message)) throw e;
+    r = { ok: false, exit: null, usd: 0, result: e.message.replace(/(?:[A-Za-z]:)?[\\/]\S*[\\/]/g, '') }; // names the command, not its folders
+  }
   // a failed run stops headless runs while its driver is the configured one, until a run works
   runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
   return { ran: true, ...r, told: await told() };

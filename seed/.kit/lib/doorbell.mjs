@@ -153,8 +153,12 @@ export function desktopShow(text) {
  * the notification through `show`. Returns the lines said, the last one how to open the portal where the click
  * lands; the caller prints them, so a ring no desktop can show still reaches the owner. */
 export function bell({ items = [], desktop = true, dir, show = desktopShow }) {
-  const state = read();
-  const stopped = stops().find((s) => !state.rung.includes(stopKey(s))) || null;
+  const was = read();
+  const active = stops();
+  // a stop that has cleared is forgotten, so the next one, even for the same reason, is new and rings
+  const on = new Set(active.map(stopKey));
+  const state = { ...was, rung: was.rung.filter((k) => !k.startsWith('stop:') || on.has(k)) };
+  const stopped = active.find((s) => !state.rung.includes(stopKey(s))) || null;
   const told = items.map((r) => (r.kind === 'release' ? { ...r, played: productPass(r.bet) } : r));
   const got = ring({ items: told, stopped, rung: state.rung });
   const next = { ...state, cycle: ledger.cycles().length };
