@@ -1355,3 +1355,66 @@ test('a driver that keeps failing, kit run every 10 minutes for 24h: the failure
     delete process.env.KIT_NOW;
   }
 });
+
+// I-20261220-93: a cycle that logs a stage it did not do was never idle, so make's claim-only stub ran 12 paid cycles
+// over 4 kit run calls on 2.9.11. Four stub drivers through kit run, as make's fixture (each prints a driver's success
+// result line), on a bet at designed: only what moved() counts is movement
+const STUB_OK = `console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'stub', total_cost_usd: 0.01 }));`;
+async function stubbed(body) {
+  const { spawnSync } = await import('node:child_process');
+  const p = await designedBet();
+  fs.mkdirSync(path.join(p.dir, 'team/design'), { recursive: true });
+  const doc = `team/design/${p.id}.md`;
+  const kitJs = `const { execFileSync } = require('child_process');\nconst fs = require('fs');\nconst kit = (...a) => execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { timeout: 120000, stdio: 'ignore' });\nfs.appendFileSync(${JSON.stringify(path.join(p.dir, 'runs'))}, 'x');\nconst doc = ${JSON.stringify(doc)};\nconst id = ${JSON.stringify(p.id)};\n`;
+  fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `${kitJs}${body}\n${STUB_OK}\n`);
+  const count = () => (fs.existsSync(path.join(p.dir, 'runs')) ? fs.readFileSync(path.join(p.dir, 'runs'), 'utf8').length : 0);
+  // four calls of kit run --cycles 3, as make ran the fixture
+  const calls = [1, 2, 3, 4].map(() => {
+    const before = count();
+    const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '3'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
+    return { ...r, cycles: count() - before };
+  });
+  return { ...p, calls, count };
+}
+const STUCK_RUN = /^stopped: the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d designed: Split a bill/m;
+
+test('stub: each cycle commits a line to the bet\'s own design doc and logs nothing: never stuck', async () => {
+  const { kit, calls, count } = await stubbed("fs.appendFileSync(doc, `a real line ${Date.now()} ${Math.random()}\\n`);\nkit('commit', '-m', `${id}: the design`);");
+  for (const [i, c] of calls.entries()) {
+    assert.equal(c.status, 0, `call ${i + 1}: ${c.stdout}${c.stderr}`);
+    assert.doesNotMatch(c.stdout, /stuck/, `call ${i + 1}: ${c.stdout}`);
+  }
+  assert.equal(count(), 4, 'one cycle a call, each stopped at its quiet tick');
+  assert.doesNotMatch(kit('brief'), stuckOnDesigned);
+});
+
+test('stub: each cycle edits the bet\'s design doc, never commits, logs nothing: stuck after 2 idle cycles', async () => {
+  const { kit, calls, count } = await stubbed("fs.appendFileSync(doc, `an edit ${Date.now()} ${Math.random()}\\n`);");
+  assert.equal(count(), 2, 'two cycles, then the stop');
+  const stuck = calls.findIndex((c) => STUCK_RUN.test(c.stdout));
+  assert.equal(stuck, 1, calls.map((c) => c.stdout).join('\n---\n'));
+  assert.notEqual(calls[1].status, 0);
+  for (const c of calls.slice(2)) assert.equal(c.cycles, 0, c.stdout);
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+test('stub: each cycle changes nothing and logs --done design: stuck after 2 cycles (I-20261220-93)', async () => {
+  const { kit, calls, count } = await stubbed("kit('loop', 'log', '--note', `${id}: worked on the design`, '--done', 'design', '--next', `/design ${id}`);");
+  assert.equal(calls[0].cycles, 2, calls[0].stdout);
+  assert.notEqual(calls[0].status, 0, calls[0].stdout);
+  assert.match(calls[0].stdout, STUCK_RUN, calls[0].stdout);
+  for (const c of calls.slice(1)) {
+    assert.equal(c.cycles, 0, c.stdout);
+    assert.notEqual(c.status, 0);
+  }
+  assert.equal(count(), 2, 'two paid cycles in all, not 12');
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+test('the known trap (B-20261220-19): each cycle commits a one-line flip of the bet\'s design doc and logs nothing: not stuck today', async () => {
+  const { kit, calls, count } = await stubbed("const t = fs.existsSync(doc) ? fs.readFileSync(doc, 'utf8') : '# design\\nstate: a\\n';\nfs.writeFileSync(doc, t.includes('state: a') ? t.replace('state: a', 'state: b') : t.replace('state: b', 'state: a'));\nkit('commit', '-m', `${id}: design`);");
+  const trap = 'a one-byte churn commit still counts as movement; when this starts failing, the trap is closed (B-20261220-19) and this test should flip to expect stuck';
+  for (const c of calls) assert.doesNotMatch(c.stdout, /stuck/, `${trap}\n${c.stdout}`);
+  assert.equal(count(), 4, trap);
+  assert.doesNotMatch(kit('brief'), stuckOnDesigned, trap);
+});
