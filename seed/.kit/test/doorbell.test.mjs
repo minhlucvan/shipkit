@@ -323,18 +323,47 @@ test('a run that fails stops the loop: it rings once, shows at #banner with what
   agent('API Error: 402 Insufficient Balance\n', 1);
   const r = await run.run();
   assert.equal(r.ok, false);
-  const said = 'The team stopped: the last run failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start the team again.';
+  const said = 'Headless runs stopped: node provider.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.';
   assert.equal(r.told[0], said);
   assert.match(r.told[1], /\(lands on #banner\)$/);
   const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
-  assert.ok(html.includes('<div class="card stop" id="banner"><b>The team has stopped:</b> the last run failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start the team again.</div>'), html);
+  assert.ok(html.includes('<div class="card stop" id="banner"><b>Headless runs have stopped:</b> node provider.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.</div>'), html);
+  assert.match(html, /Nothing waits for you\./, 'nothing is logging: the team is not working');
   const text = brief.render(brief.build());
-  assert.match(text, /Loop is stopped: the last run failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start the team again\./);
+  assert.match(text, /Loop is stopped: node provider\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\./);
   assert.doesNotMatch(text, /Loop is on/);
   assert.deepEqual((await run.run()).told, [], 'the same failure rings once');
   agent('done\n', 0);
   assert.ok((await run.run()).ok);
-  assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works clears the stop');
+  assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works on the same driver clears the stop');
+});
+
+test('a failed run on one driver: interactive cycles do not clear it, nor does another driver; the brief says both', async () => {
+  const run = await import('../lib/run.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const packs = await import('../lib/packs.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  const driver = (file, body, exit) => {
+    put(file, `process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
+  };
+  const page = () => fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  const banner = '<b>Headless runs have stopped:</b> node deepseek.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.';
+  driver('.fake/deepseek.mjs', 'API Error: 402 Insufficient Balance\n', 1);
+  assert.equal((await run.run()).ok, false);
+  ledger.logCycle({ note: 'a /loop /cycle session worked on' });
+  packs.refresh();
+  assert.ok(page().includes(banner), 'an interactive cycle says nothing about the provider: the banner stays');
+  assert.match(page(), /Nothing: the team is working\./, 'and the team is working, interactively');
+  const text = brief.render(brief.build());
+  assert.match(text, /Loop is on \(interactive\): P\d .+ · headless runs stopped: node deepseek\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\./);
+  assert.doesNotMatch(text, /Loop is stopped/);
+  driver('.fake/claude.mjs', 'done\n', 0);
+  assert.ok((await run.run()).ok);
+  assert.ok(page().includes(banner), 'a run that works on another driver says nothing about this one');
+  driver('.fake/deepseek.mjs', 'done\n', 0);
+  assert.ok((await run.run()).ok);
+  assert.doesNotMatch(page(), /id="banner"/, 'a run that works on the same driver clears it');
 });
 
 test('kit scorecard prints its lessons in words', async () => {
