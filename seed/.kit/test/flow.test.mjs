@@ -205,3 +205,70 @@ test('a small bet skips the paperwork, not the checks; three reworks stop it', a
   for (let i = 0; i < 3; i++) bets.rework(b.id, { note: `try ${i}` });
   assert.equal(agenda.build().rows.find((r) => r.kind === 'stuck')?.p, 1);
 });
+
+test('an unattended cycle gets its product verdict from kit judge run, its own process; judge start refuses under kit run (I-53)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const bets = await lib('bets');
+  const judge = await lib('judge');
+  const agenda = await lib('agenda');
+  const store = await lib('store');
+  const runner = await lib('run');
+  for (const x of bets.all().filter((y) => bets.IN_PROGRESS.includes(y.stage))) fs.appendFileSync(path.join(tmp, 'team/bets/bets.jsonl'), `${JSON.stringify({ id: x.id, stage: 'dropped' })}\n`);
+  const b = bets.create('Headless verdict', { problem: 'p', journey: 'signup', size: 'S' });
+  bets.score(b.id, { reach: 50, impact: 0.5, confidence: 0.9, costUsd: 0.3, sources: 'bench', evidence: 'proven' });
+  bets.advance(b.id);
+  bets.set(b.id, { ui: 'change', doneWhen: 'true' });
+  bets.advance(b.id);
+  bets.advance(b.id, { base: 'abc' });
+  bets.advance(b.id, { checkGreen: true, floor: { ok: true }, doneWhen: { ok: true }, verdict: () => ({ verdict: 'pass' }) });
+  assert.equal(bets.get(b.id).stage, 'reviewed');
+  // the judge is a separate command agent that records through the CLI, as a headless judge does
+  const cli = path.join(SEED, '.kit/cli.mjs');
+  put('fake-cli-judge.mjs', `import { spawnSync } from 'node:child_process';
+const prompt = process.argv.at(-1);
+const bet = prompt.match(/bet (B-\\d{8}-\\d{2})/)[1];
+if (!prompt.includes('./kit judge record ' + bet + ' --kind product')) { console.error('the prompt does not say how to record'); process.exit(3); }
+const fs = await import('node:fs');
+fs.mkdirSync('team/judge/' + bet, { recursive: true });
+fs.writeFileSync('team/judge/' + bet + '/notes.md', 'played it headless');
+const r = spawnSync('node', [${JSON.stringify(cli)}, 'judge', 'record', bet, '--kind', 'product', '--verdict', 'pass', '--scores', 'task=9,feel=9,look=9,clarity=9,delight=9,robustness=9', '--evidence', 'team/judge/' + bet + '/', '--notes', 'played every example headless'], { encoding: 'utf8' });
+process.stdout.write(r.stdout + r.stderr);
+process.exit(r.status);`);
+  const cfgFile = path.join(tmp, 'team', 'config.json');
+  const cfg = fs.readFileSync(cfgFile, 'utf8');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(cfg), judge: { name: 'command', cmd: 'node', args: [path.join(tmp, 'fake-cli-judge.mjs')], perRunUsd: 1 } }));
+  const kit = (...a) => spawnSync('node', [cli, ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp, KIT_RUN: '1' } });
+  try {
+    // under kit run: the open-session way is refused, with the way that works
+    const s = kit('judge', 'start', b.id, '--kind', 'product');
+    assert.notEqual(s.status, 0, s.stdout);
+    assert.match(s.stderr, new RegExp(`\\./kit judge run ${b.id} --kind product`));
+    // the cycle itself can never record a verdict: that is the separation of builder and judge
+    const c = store.config();
+    assert.ok(c.agent.disallowedTools.includes('Bash(./kit judge record *)'));
+    const args = runner.command(c.agent, 'p', 1).args;
+    assert.ok(args[args.indexOf('--disallowedTools') + 1].split(',').includes('Bash(./kit judge record *)'));
+    // the agenda tells an unattended cycle the way that works, and an open session its own
+    process.env.KIT_RUN = '1';
+    let row;
+    try {
+      row = agenda.build().rows.find((r) => r.kind === 'bet' && r.what.startsWith(b.id));
+    } finally {
+      delete process.env.KIT_RUN;
+    }
+    assert.match(row.cmd, new RegExp(`^\\./kit judge run ${b.id} --kind product`));
+    const open = agenda.build().rows.find((r) => r.kind === 'bet' && r.what.startsWith(b.id));
+    assert.match(open.cmd, new RegExp(`\\./kit judge start ${b.id} --kind product[\\s\\S]*fresh subagent`));
+    // headless, end to end: kit judge run starts the judge's own process, which records, and the parent confirms it
+    const r = kit('judge', 'run', b.id, '--kind', 'product');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /product: pass/);
+    const v = judge.latest(b.id, 'product');
+    assert.equal(v?.verdict, 'pass');
+    assert.equal(v.scores.task, 9);
+    bets.advance(b.id, { verdict: (k) => judge.latest(b.id, k) });
+    assert.equal(bets.get(b.id).stage, 'judged');
+  } finally {
+    fs.writeFileSync(cfgFile, cfg);
+  }
+});
