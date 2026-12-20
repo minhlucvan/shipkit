@@ -2,6 +2,13 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.6 (2026-12-20)
+
+- **`kit check` no longer goes red because Chrome is slow to start.** It waits up to 60 s for the browser and says
+  "waiting for Chrome to start…" once while it does. A Chrome that never opens is named as the browser not starting
+  ("Chrome did not start in 60 s: the machine is busy, or Chrome is missing or broken"), not as a failure of your app.
+  Check still fails in that case; nothing it verifies was loosened.
+
 ## 2.9.5 (2026-12-20)
 
 - **Only a real change ends "the team is stuck".** It ends when the stuck work leaves the agenda or when you answer
