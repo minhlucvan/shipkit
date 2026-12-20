@@ -64,8 +64,9 @@ kickoff proposal", "Ready to try: level select").
 - **Record it** with `./kit outbox approve|deny|answer ID --via-chat --quote "<their whole message>" --relay ask`
   (answer with `--answer "<the option they chose>"`), then tell them in one line what it starts.
 - **Their words, exactly.** The quote is their whole message, unedited (spacing aside), and at least a sentence:
-  3 words and 12 characters. The kit refuses a piece of a message, a reply as short as "ok" or "yes", and words it
-  cannot find in this folder's chats: ask them to say it in a sentence ("yes, go with the team's pick"). If they
+  3 words and 12 characters. A short reply ("go", "yes") counts only while it is their latest message in this
+  session, so record it right away. The kit refuses a piece of a message, an older short reply, and words it cannot
+  find in this folder's chats: then ask them to say it in a sentence ("yes, go with the team's pick"). If they
   answered two requests in one message, quote that whole message for each.
 
 ## Helping the owner think

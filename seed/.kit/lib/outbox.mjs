@@ -13,7 +13,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import * as packs from './packs.mjs';
 import { undeliverable } from './release-gate.mjs';
-import { append, merged, nextId, now, file } from './store.mjs';
+import { append, merged, nextId, now, file, readLog } from './store.mjs';
 import { transcriptsDir } from './sessions.mjs';
 
 const LOG = 'team/bets/outbox.jsonl';
@@ -89,12 +89,12 @@ async function terminalConfirm(id, interactive) {
 
 /** What the owner typed in this folder's Claude Code sessions in the last day: their own messages only, never a
  * tool result, a skill's text or a reminder. An agent can type an id; it cannot type into the owner's chat. */
-export function ownerLines({ hours = 24 } = {}) {
+export function ownerLines({ hours = 24, session = '' } = {}) {
   const dir = transcriptsDir();
   if (!fs.existsSync(dir)) return [];
   const since = Date.now() - hours * 3600000;
   const out = [];
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) {
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl') && (!session || x === `${session}.jsonl`))) {
     const p = path.join(dir, f);
     if (fs.statSync(p).mtimeMs < since) continue;
     for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
@@ -130,8 +130,18 @@ export function mayRelay() {
 
 const whole = (s) => String(s).replace(/\s+/g, ' ').trim();
 
+/** The owner's latest message in the ask session relaying now: the guard marks each relay it lets through in
+ * team/ledger/tools.jsonl (relay: true) with its session, and that session's transcript is <session>.jsonl. */
+function latestInRelayingSession() {
+  const since = Date.now() - 10 * 60000;
+  const row = readLog('team/ledger/tools.jsonl').filter((r) => r.relay && !r.refused && r.run === 'session' && Date.parse(r.ts) >= since).at(-1);
+  const session = path.basename(String(row?.session || ''));
+  return session ? ownerLines({ session }).at(-1) : undefined;
+}
+
 /** The owner's word is one whole message they typed (whitespace runs collapsed, ends trimmed), never a piece of one,
- * and at least a sentence: 3 words and 12 characters. A fragment of a longer message can say the opposite of it. */
+ * and at least a sentence: 3 words and 12 characters. A fragment of a longer message can say the opposite of it. A
+ * short reply ("go", "yes") stands only as the whole of the owner's latest message in the ask session relaying it. */
 function chatConfirm(id, quote, relay) {
   mayRelay();
   const q = whole(quote || '');
@@ -140,8 +150,8 @@ function chatConfirm(id, quote, relay) {
   if (!ownerLines().some((l) => whole(l) === q)) {
     throw new Error(`"${q}" is not a whole message the owner typed in this folder's chats in the last day: quote their whole message exactly, or ask them`);
   }
-  if (q.split(' ').length < 3 || q.length < 12) {
-    throw new Error(`"${q}" is too short to stand as the owner's word: at least 3 words and 12 characters. Ask them to say it in a sentence`);
+  if ((q.split(' ').length < 3 || q.length < 12) && whole(latestInRelayingSession() ?? '') !== q) {
+    throw new Error(`"${q}" is too short to stand as the owner's word: at least 3 words and 12 characters, unless it is the whole of their latest message in this ask session. Ask them to say it in a sentence`);
   }
   return `owner (chat, relayed by ${relay.trim()})`;
 }

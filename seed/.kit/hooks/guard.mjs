@@ -111,7 +111,7 @@ process.stdin.on('end', () => {
     const p = path.join(rootDir, 'team', 'ledger', 'tools.jsonl');
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const input = call.tool_input || {};
-    fs.appendFileSync(p, `${JSON.stringify({ ts: new Date().toISOString(), session: call.session_id || '', tool: call.tool_name || '?', input: String(input.command || input.file_path || '').slice(0, 200), run: process.env.KIT_RUN ? 'cycle' : process.env.KIT_JUDGE_RUN ? 'judge' : process.env.KIT_WORKER || 'session', ...(why ? { refused: why } : {}) })}\n`);
+    fs.appendFileSync(p, `${JSON.stringify({ ts: new Date().toISOString(), session: call.session_id || '', tool: call.tool_name || '?', input: String(input.command || input.file_path || '').slice(0, 200), run: process.env.KIT_RUN ? 'cycle' : process.env.KIT_JUDGE_RUN ? 'judge' : process.env.KIT_WORKER || 'session', ...(why ? { refused: why } : call.tool_name === 'Bash' && RELAY.test(String(input.command || '')) ? { relay: true } : {}) })}\n`);
   } catch {}
   if (why) {
     process.stderr.write(`refused by the kit guard: ${why}\n`);
