@@ -532,3 +532,37 @@ test('a stop after a recovery rings again: fail, a run that works, fail', async 
   agent('API Error: 402 Insufficient Balance\n', 1);
   assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/, 'a new stop after a recovery rings again');
 });
+
+// I-20261220-47: the portal says what the owner must do first.
+test('a fresh portal leads with the kickoff interview, and never says the team is working when no loop ticked today', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-fresh-'));
+  fs.mkdirSync(path.join(fresh, 'team'), { recursive: true });
+  fs.mkdirSync(path.join(fresh, 'product'), { recursive: true });
+  fs.writeFileSync(path.join(fresh, 'team/config.json'), JSON.stringify({ name: 'f' }));
+  fs.writeFileSync(path.join(fresh, 'product/brief.md'), '# Brief\n');
+  process.env.KIT_ROOT = fresh;
+  try {
+    const html = fs.readFileSync(packs.portal(), 'utf8');
+    const start = html.indexOf('id="start"');
+    assert.ok(start > 0 && start < html.indexOf('id="turn"'), 'the interview comes first');
+    assert.match(html, /<div class="card ask" id="start"><b>Start here: tell the team what you want\.<\/b> Run <code>\/ask kickoff<\/code> in Claude Code in this folder: one sitting, about 15 minutes, one question at a time\. Nothing is researched or built before it\.<\/div>/);
+    assert.doesNotMatch(html, /the team is working/, 'no loop has ever ticked');
+    assert.match(html, /<p class="mute">Nothing waits for you\.<\/p>/);
+  } finally {
+    process.env.KIT_ROOT = tmp;
+  }
+});
+
+test('at #turn the items marked new come first', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const outbox = await import('../lib/outbox.mjs');
+  const old = outbox.add('An older question', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  const neu = outbox.add('A new question', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  const state = JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8'));
+  fs.writeFileSync(path.join(tmp, '.kit/state/notified.json'), JSON.stringify({ ...state, last: [neu.id] }));
+  const html = fs.readFileSync(packs.portal(), 'utf8');
+  assert.ok(html.indexOf(`id="${neu.id}"`) < html.indexOf(`id="${old.id}"`), 'new first');
+  outbox.withdraw(old.id);
+  outbox.withdraw(neu.id);
+});
