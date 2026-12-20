@@ -2,6 +2,15 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.8 (2026-12-20)
+
+- **A stuck loop can no longer keep itself "moving" with its own paperwork.** Items the loop files and closes, outbox
+  items it files and withdraws, and bets it makes and drops no longer count as progress; a `--source` label no
+  longer makes an item the owner's. Closing older work, or the owner's proven items and decisions, still counts.
+- **A product judge that succeeds clears an earlier failed-run stop**, and a judge failure is named as the judge's.
+- Known gaps: an agent can still write an owner-proven inbox item through `--via-chat` with a short quote (I-74,
+  B-20261220-09); `kit run --cycles N --dry-run` still starts real cycles (I-72).
+
 ## 2.9.7 (2026-12-20)
 
 - **`kit run` judges your reviewed work itself.** When a bet has passed code review, `kit run` runs the product
