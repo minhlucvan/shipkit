@@ -19,8 +19,9 @@ export const file = (...parts) => path.join(root(), ...parts);
 /** UTC timestamp to the second, e.g. 2026-12-19T08:00:00Z */
 export const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Local calendar date as YYYY-MM-DD */
-export const localDate = (d = new Date()) => d.toLocaleDateString('sv-SE');
+/** Local calendar date as YYYY-MM-DD. Today is KIT_TODAY when set (a test pins its day, so state it adds up across
+ * steps, like the day's spend, cannot cross a real midnight); a given date is always that date. */
+export const localDate = (d) => (d ? d.toLocaleDateString('sv-SE') : process.env.KIT_TODAY || new Date().toLocaleDateString('sv-SE'));
 
 const logFile = (rel) => (process.env.KIT_LOG_ROOT ? path.join(process.env.KIT_LOG_ROOT, rel) : file(rel));
 
