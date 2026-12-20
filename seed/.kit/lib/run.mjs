@@ -7,7 +7,7 @@
 // (any other CLI, e.g. `codex exec`: only wall-clock minutes are known, so usd is logged as 0 and the note says so).
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { driver, runFailed, stops } from './doorbell.mjs';
+import { driver, runFailed, rung, stops } from './doorbell.mjs';
 import * as ledger from './ledger.mjs';
 import { config, root, underTest, usd } from './store.mjs';
 
@@ -89,11 +89,21 @@ export function runAgent({ prompt, agent, budgetUsd, cwd = root(), bet = '', sta
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
+    let started = false;
+    p.on('spawn', () => {
+      started = true;
+    });
     p.stdout.on('data', (d) => {
       out += d;
     });
-    p.on('error', (e) => reject(new Error(`could not start ${cmd}: ${e.message}`)));
+    // a run that never started costs nothing and is no run: no ledger row. ENOENT is a driver not found, by name
+    p.on('error', (e) => {
+      if (started) return;
+      const missing = e.code === 'ENOENT' && `${path.basename(cmd)} ${/[\\/]/.test(cmd) ? 'was not found' : 'is not on PATH'}`;
+      reject(Object.assign(new Error(missing || `could not start ${cmd}: ${e.message}`), { notStarted: true }));
+    });
     p.on('close', (exit) => {
+      if (!started) return;
       const minutes = +((Date.now() - t0) / 60000).toFixed(2);
       let row;
       if (agent.name === 'claude') {
@@ -133,8 +143,9 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
     }
     const r = await run({ budget });
     out.push(r);
+    if (!r.ran) break; // refused or never started: a stop, not a cycle
     onCycle(r, i + 1);
-    if (!r.ran || !r.ok) break;
+    if (!r.ok) break;
     const last = (await import('./ledger.mjs')).recent(1)[0];
     if (last && (last.done || []).includes('quiet')) {
       out.push({ ran: false, reason: `the cycle was quiet: ${last.next || last.note}` });
@@ -157,8 +168,22 @@ async function told() {
   }
 }
 
-/** A run's result line, then what the doorbell told the owner, in the line the lead forwards to the phone. */
-export const withTold = (text, ...rs) => [text, ...rs.filter((r) => r?.told?.length).map((r) => `told the owner (desktop): ${r.told.join(' | ')}`)].join('\n');
+/** A run's result line, then what the doorbell told the owner, in the line the lead forwards to the phone. A stop
+ * the owner was told of before (stuck rings at the cycle's own loop log) still says what they were told (`said`). */
+export const withTold = (text, ...rs) => [text, ...rs.map((r) => (r?.told?.length ? r.told : r?.said)).filter((t) => t?.length).map((t) => `told the owner (desktop): ${t.join(' | ')}`)].join('\n');
+
+/** One cycle's lines in `kit run --cycles N`. */
+export const cycleLines = (r, i) => `cycle ${i} ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)}\n${(r.result || '').trim().split('\n').slice(-6).join('\n')}\n`;
+
+/** What `kit run` prints at the end, and its exit code: non-zero for a failed run and for a stop that halts the
+ * team (stuck, a driver that cannot start), so cron can tell it from a finished run. */
+export function report(rs, { many = false } = {}) {
+  const last = rs.at(-1);
+  const code = rs.some((r) => (r.ran && !r.ok) || r.halts) ? 1 : 0;
+  if (many) return { code, text: [last && !last.ran ? `stopped: ${last.reason}` : '', withTold(`${rs.filter((r) => r.ran).length} cycles, ${usd(rs.reduce((s, r) => s + (r.usd || 0), 0))}. /ask brief me, or ./kit brief`, ...rs)].filter(Boolean).join('\n') };
+  if (!last.ran) return { code, text: withTold(last.cmd ? `${last.reason}: ${last.cmd} ${last.args.map((a) => JSON.stringify(a)).join(' ')}` : `${last.halts ? 'stopped: ' : ''}${last.reason}`, last) };
+  return { code, text: [withTold(`cycle ${last.ok ? 'finished' : 'FAILED'} in ${last.minutes} min, cost ${usd(last.usd)} (written to team/ledger/cost.jsonl)`, last), last.result].filter(Boolean).join('\n') };
+}
 
 /** One unattended cycle. */
 export async function run({ dryRun = false, budget } = {}) {
@@ -166,20 +191,23 @@ export async function run({ dryRun = false, budget } = {}) {
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
   if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
-  // the cause fixed ends a stuck episode: the loop's agenda top is other work now (ledger.stuck remembers it)
-  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, top: (await import('./agenda.mjs')).build({ loop }).rows[0] });
+  // the cause fixed ends a stuck episode: the stuck row is gone from the loop's agenda (ledger.stuck remembers it)
+  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, rows: (await import('./agenda.mjs')).build({ loop }).rows });
   // kit run runs the make loop: another loop being stuck shows on the banner, and does not stop it
   const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
-  if (stuck) return { ran: false, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told() }) };
+  if (stuck) return { ran: false, halts: true, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told(), said: rung(stuck, (await import('./packs.mjs')).DIR) }) };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   let r;
   try {
     r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
   } catch (e) {
-    // a driver that cannot start (not on PATH, as under cron or launchd) is a failed run, told like one
-    if (!/^could not start /.test(e.message)) throw e;
-    r = { ok: false, exit: null, usd: 0, result: e.message.replace(/(?:[A-Za-z]:)?[\\/]\S*[\\/]/g, '') }; // names the command, not its folders
+    // a driver that cannot start (not on PATH, as under cron or launchd) stops headless runs, told like a failed run;
+    // it never ran, so it is no cycle
+    if (!e.notStarted) throw e;
+    const why = e.message.replace(/(?:[A-Za-z]:)?[\\/]\S*[\\/]/g, ''); // names the command, not its folders
+    runFailed(why, driver(c.agent));
+    return { ran: false, ok: false, halts: true, reason: `could not start the cycle: ${why}`, told: await told() };
   }
   // a failed run stops headless runs while its driver is the configured one, until a run works
   runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));

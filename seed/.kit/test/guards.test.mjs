@@ -137,6 +137,15 @@ test('browse steps parse as a user would write them', async () => {
   assert.ok(Object.keys(STEPS).some((k) => k.startsWith('pdf')));
 });
 
+// I-20261220-61: --out /abs/path saved under the project folder plus the path without its leading slash.
+test('browse --out: an absolute path is that path; a relative one is under the project', async () => {
+  const { outDir } = await lib('browse');
+  const abs = path.join(os.tmpdir(), 'kit-shots', 'r5');
+  assert.equal(outDir(abs), abs);
+  assert.equal(outDir('evidence/B-1'), path.join(tmp, 'evidence/B-1'));
+  assert.equal(outDir(''), '');
+});
+
 test('the guard hook audits every call and refuses writes into kit state, failing closed', () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
   const run = (input, env = {}) => spawnSync('node', [hook], { input, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', ...env } });

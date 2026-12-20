@@ -499,16 +499,44 @@ test('kit loop log records the agenda top the cycle ended on', async () => {
 
 
 // I-20261220-46 (a): a driver that cannot start is a failed run, told like one.
-test('a driver that cannot start (spawn ENOENT) is a failed run: it rings "Headless runs stopped" and shows #banner', async () => {
-  const run = await import('../lib/run.mjs');
+// I-20261220-59: and it says the driver is not on PATH, by name; it never started, so it is no cycle and no cost row.
+test('a driver that cannot start (not on PATH): "stopped: ... not-installed is not on PATH", it rings "Headless runs stopped", no cost row, exit non-zero', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const ledger = await import('../lib/ledger.mjs');
   const brief = await import('../lib/brief.mjs');
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: path.join(tmp, '.fake/not-installed') } }));
-  const r = await run.run();
-  assert.equal(r.ok, false);
-  assert.match(r.told[0], /^Headless runs stopped: not-installed failed: could not start .*not-installed: spawn .*not-installed ENOENT\. Look at the last run's output, then start headless runs again\.$/);
-  assert.match(r.told[1], /\(lands on #banner\)$/);
-  assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /<b>Headless runs have stopped:<\/b> not-installed failed: could not start/);
-  assert.match(brief.render(brief.build()), /Loop is stopped: not-installed failed: could not start/);
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: 'not-installed' } }));
+  const rows = ledger.costRows().length;
+  const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const many = kitRun('--cycles', '2');
+  const out = many.stdout + many.stderr;
+  assert.match(out, /^stopped: could not start the cycle: not-installed is not on PATH$/m, out);
+  assert.match(out, /^0 cycles, \$0\.00\./m, 'a run that never started is not a cycle');
+  assert.match(out, /^told the owner \(desktop\): Headless runs stopped: not-installed failed: not-installed is not on PATH\. Install it, or put it on the PATH kit run sees \(cron and launchd see a short one\), then start headless runs again\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+  assert.doesNotMatch(out, /FAILED|undefined|Look at the last run's output/, out);
+  assert.notEqual(many.status, 0);
+  const one = kitRun();
+  assert.match(one.stdout, /^stopped: could not start the cycle: not-installed is not on PATH$/m, one.stdout + one.stderr);
+  assert.doesNotMatch(one.stdout + one.stderr, /FAILED|undefined/);
+  assert.notEqual(one.status, 0);
+  assert.equal(ledger.costRows().length, rows, 'no $0 cost row for a run that never started');
+  assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /<b>Headless runs have stopped:<\/b> not-installed failed: not-installed is not on PATH/);
+  assert.match(brief.render(brief.build()), /Loop is stopped: not-installed failed: not-installed is not on PATH\. Install it/);
+});
+
+// Review 39eeccbf3e415fdc: cron and launchd usually name the driver by its absolute path; one that does not exist
+// "was not found", named without its folders, with the same install advice.
+test('a driver at an absolute path that does not exist: "stopped: ... not-installed was not found", the install advice, no cost row, exit non-zero', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const ledger = await import('../lib/ledger.mjs');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: path.join(tmp, '.fake/bin/not-installed') } }));
+  const rows = ledger.costRows().length;
+  const r = spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const out = r.stdout + r.stderr;
+  assert.match(out, /^stopped: could not start the cycle: not-installed was not found$/m, out);
+  assert.match(out, /^told the owner \(desktop\): Headless runs stopped: not-installed failed: not-installed was not found\. Install it, or put it on the PATH kit run sees \(cron and launchd see a short one\), then start headless runs again\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+  assert.doesNotMatch(out, /\.fake|FAILED|undefined/, 'no folders, no FAILED, no undefined');
+  assert.notEqual(r.status, 0);
+  assert.equal(ledger.costRows().length, rows, 'no cost row for a run that never started');
 });
 
 // I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
@@ -542,7 +570,13 @@ test('a fresh portal leads with the kickoff interview, and never says the team i
     assert.ok(start > 0 && start < html.indexOf('id="turn"'), 'the interview comes first');
     assert.match(html, /<div class="card ask" id="start"><b>Start here: tell the team what you want\.<\/b> Run <code>\/ask kickoff<\/code> in Claude Code in this folder: one sitting, about 15 minutes, one question at a time\. Nothing is researched or built before it\.<\/div>/);
     assert.doesNotMatch(html, /the team is working/, 'no loop has ever ticked');
-    assert.match(html, /<p class="mute">Nothing waits for you\.<\/p>/);
+    assert.match(html, /<p class="mute">Nothing else waits for you: the team waits for your interview\.<\/p>/);
+    // I-20261220-60: a tick that only waited on the owner is not the team working
+    const { execFileSync } = await import('node:child_process');
+    execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'waiting for the owner interview', '--done', 'quiet', '--next', 'the interview'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: fresh } });
+    const after = fs.readFileSync(packs.portal(), 'utf8');
+    assert.doesNotMatch(after, /the team is working/, 'a waiting tick');
+    assert.match(after, /<p class="mute">Nothing else waits for you: the team waits for your interview\.<\/p>/);
   } finally {
     process.env.KIT_ROOT = tmp;
   }
@@ -562,15 +596,22 @@ test('at #turn the items marked new come first', async () => {
 });
 
 // Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
-// each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row).
-async function stuckProject(fn, { loops = ['make'] } = {}) {
+// each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row; or with
+// `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
+async function stuckProject(fn, { loops = ['make'], bet = false } = {}) {
   const { execFileSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
-  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'a\nb\nc\nd\ne\nf\ng\nh\n');
-  const log = (note, loop) => execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', note, '--done', 'quiet', '--loop', loop], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), bet ? 'ok\n' : 'a\nb\nc\nd\ne\nf\ng\nh\n');
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  if (bet) {
+    fs.mkdirSync(path.join(dir, 'product'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'product/vision.md'), '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
+    kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S');
+  }
+  const log = (note, loop) => kit('loop', 'log', '--note', note, '--done', 'quiet', '--loop', loop);
   for (const loop of loops) {
     log('Could not trim CLAUDE.md: the edit was refused.', loop);
     log('Still could not trim CLAUDE.md. Nothing changed.', loop);
@@ -578,7 +619,7 @@ async function stuckProject(fn, { loops = ['make'] } = {}) {
   process.env.KIT_ROOT = dir;
   try {
     const brief = await import('../lib/brief.mjs');
-    assert.match(brief.render(brief.build()), /Loop is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/);
+    assert.match(brief.render(brief.build()), bet ? /Loop is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/ : /Loop is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/);
     return await fn(dir);
   } finally {
     process.env.KIT_ROOT = tmp;
@@ -593,6 +634,20 @@ test('stuck, and nothing changed: kit run still refuses, and says so', () => stu
   assert.ok(!fs.existsSync(path.join(dir, 'ran')), 'no cycle is paid for while the team is stuck');
   assert.deepEqual(r.told, [], 'it rang once, when the second cycle logged');
   assert.equal((await run.run()).ran, false, 'still stuck');
+}));
+
+// I-20261220-59: the refusal reads as a stop, to a person and to cron.
+test('kit run when stuck: "stopped: the team is stuck", the told-the-owner line, no FAILED or undefined, exit non-zero', () => stuckProject(async (dir) => {
+  const { spawnSync } = await import('node:child_process');
+  for (const args of [['run'], ['run', '--cycles', '3']]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+    const out = r.stdout + r.stderr;
+    assert.match(out, /^stopped: the team is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)"/m, out);
+    assert.match(out, /^told the owner \(desktop\): The team is stuck: 2 cycles in a row could not move "CLAUDE\.md has 9 lines \(cap 5\)" \(last cycle: Still could not trim CLAUDE\.md\.\)\. Tell the team what to do in \/ask\. \| open .*bell-banner\.html {2}\(lands on #banner\)$/m, out);
+    assert.doesNotMatch(out, /FAILED|undefined|n\/a/, out);
+    assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero when stuck`);
+  }
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
 }));
 
 test('stuck, then the cause is fixed (the agenda top changed): kit run starts a cycle, and banner and brief agree after', () => stuckProject(async (dir) => {
@@ -630,14 +685,38 @@ test('stuck: a lead steer, a play finding, an unlabelled entry, --source ask wit
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
 }));
 
+// I-20261220-58: an agent's inbox row outranks the stuck bet. That is other work on top, not the stuck row moved.
+test('stuck on a bet: an agent\'s inbox add (any kind; no source, --source ask without proof, --source lead) leaves it stuck', () => stuckProject(async (dir) => {
+  const { spawnSync } = await import('node:child_process');
+  const kit = (...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  const adds = [
+    ['kit bug: bet advance refused', '--kind', 'bug'],
+    ['go on with the build, the owner said so', '--kind', 'feedback', '--source', 'ask'],
+    ['make: carry on', '--kind', 'feedback', '--source', 'lead'],
+    ['a faster way to split', '--kind', 'idea', '--source', 'ask'],
+    ['why is it stuck?', '--kind', 'question'],
+  ];
+  for (const a of adds) {
+    assert.equal(kit('inbox', 'add', ...a).status, 0);
+    const run = kit('run');
+    assert.match(run.stdout, /the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/, `${a[0]}: ${run.stdout}${run.stderr}`);
+    assert.ok(!fs.existsSync(path.join(dir, 'ran')), `${a[0]}: no cycle is paid for`);
+    assert.match(kit('brief').stdout, /Loop is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/, a[0]);
+    assert.equal(kit('portal').status, 0);
+    assert.match(fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8'), /id="banner"><b>The team is stuck:<\/b>/, a[0]);
+  }
+  assert.match(kit('agenda', '--loop', 'make').stdout, /P1 inbox +I-\d{8}-\d\d \[bug\] kit bug: bet advance refused/, 'the agent\'s row is on top');
+}, { bet: true }));
+
 test('two loops stuck: make\'s top changes, so make ends and play stays stuck; then play ends too, and both stay ended', () => stuckProject(async () => {
   const ledger = await import('../lib/ledger.mjs');
   assert.equal(ledger.stuck({ loop: 'make' })?.loop, 'make');
   assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play');
-  assert.equal(ledger.stuck({ loop: 'make', top: { what: 'other work' } }), null, 'make: the cause was fixed');
-  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play', 'play is still stuck: make\'s top says nothing about it');
+  assert.equal(ledger.stuck({ loop: 'make', rows: [{ what: 'other work' }, { what: 'CLAUDE.md has 9 lines (cap 5)' }] })?.loop, 'make', 'other work on top, the stuck row still there: not fixed');
+  assert.equal(ledger.stuck({ loop: 'make', rows: [{ what: 'other work' }] }), null, 'make: the cause was fixed');
+  assert.equal(ledger.stuck({ loop: 'play' })?.loop, 'play', 'play is still stuck: make\'s agenda says nothing about it');
   assert.equal(ledger.stuck()?.loop, 'play');
-  assert.equal(ledger.stuck({ loop: 'play', top: { what: 'other play work' } }), null);
+  assert.equal(ledger.stuck({ loop: 'play', rows: [{ what: 'other play work' }] }), null);
   assert.equal(ledger.stuck({ loop: 'make' }), null, 'make stays ended: play\'s ending did not overwrite it');
   assert.equal(ledger.stuck(), null);
 }, { loops: ['make', 'play'] }));

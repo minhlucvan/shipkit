@@ -65,6 +65,9 @@ async function connect(port) {
   throw new Error('Chrome did not open its debugging port');
 }
 
+/** Where --out saves: an absolute path as given, a relative one under the project. */
+export const outDir = (out) => (out ? path.resolve(file(), out) : '');
+
 /** Run steps; returns { lines, files, errors }. */
 export async function browse(steps, { out = '', headless = true } = {}) {
   if (typeof WebSocket === 'undefined') throw new Error('kit browse needs Node 22 or newer');
@@ -128,7 +131,7 @@ export async function browse(steps, { out = '', headless = true } = {}) {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    const dir = out ? file(out) : '';
+    const dir = outDir(out);
     if (dir) fs.mkdirSync(dir, { recursive: true });
     for (const raw of steps) {
       if (!raw.trim() || raw.trim().startsWith('#')) continue;
@@ -181,7 +184,7 @@ export async function browse(steps, { out = '', headless = true } = {}) {
           const name = path.join(dir, `${a.replace(/[^\w.-]+/g, '-')}.${verb === 'shot' ? 'png' : 'pdf'}`);
           const r = verb === 'shot' ? await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }) : await send('Page.printToPDF', { paperWidth: 8.27, paperHeight: 11.69, printBackground: true, preferCSSPageSize: true });
           fs.writeFileSync(name, Buffer.from(r.data, 'base64'));
-          files.push(path.relative(file(), name));
+          files.push(path.isAbsolute(out) ? name : path.relative(file(), name));
           if (verb === 'pdf') {
             const pages = (Buffer.from(r.data, 'base64').toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
             lines.push(`pdf ${a}: ${pages} page(s)`);

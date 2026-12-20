@@ -107,7 +107,7 @@ export function stops() {
   const was = read().failed;
   // once the configuration names another driver, the old failure is about a driver no run uses
   const f = was?.driver === driver(config().agent || {}) ? was : undefined;
-  const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
+  const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : / (is not on PATH|was not found)$/.test(f.line) ? 'Install it, or put it on the PATH kit run sees (cron and launchd see a short one), then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
   const failed = f && { why: `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0) };
   const budget = stopState();
   const ask = 'Tell the team what to do in /ask.';
@@ -116,6 +116,12 @@ export function stops() {
     return { why: `2 cycles in a row could not move "${st.what}" (last cycle: ${first})`, next: ask, how: ask, day: localDate(), key: `stuck:${st.loop}:${st.since}`, loop: st.loop, title: 'The team is stuck', say: 'The team is stuck', state: 'stuck', halts: true };
   });
   return [...edits, failed, budget && { ...budget, halts: true }, ...stuck].filter(Boolean);
+}
+
+/** What the bell said for a stop it already rang, and its door; none if it never rang it. */
+export function rung(stop, dir) {
+  if (!read().rung.includes(stopKey(stop))) return [];
+  return [ring({ stopped: stop }).say, `open ${file(dir, 'bell-banner.html')}  (lands on #banner)`];
 }
 
 /** The ids the last ring named: the portal marks them new at #turn. */
