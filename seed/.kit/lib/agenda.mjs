@@ -99,8 +99,14 @@ export function build({ loop = '' } = {}) {
   if (rows.length === 0) rows.push({ p: 9, kind: 'quiet', what: 'nothing on the agenda', why: 'inbox empty, no bets open, nothing from the owner', cmd: './kit loop log --note "quiet" --done quiet' });
   rows.sort((a, b) => a.p - b.p);
   const last = ledger.recent(1)[0];
-  return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', spentToday: spent };
+  // a note that stopped for budget goes stale once the budget allows work (I-20261220-75): the rows win
+  const staleStop = Boolean(last) && BUDGET_STOP.test(`${last.note || ''} ${last.next || ''}`) && !rows.some((r) => ['budget', 'winddown'].includes(r.kind));
+  return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', staleStop, spentToday: spent };
 }
+
+const BUDGET_STOP = /budget (is )?spent|daily budget|wind(ing)? ?down|wound down|next day|\$[\d.]+ of \$[\d.]+/i;
+export const STALE_STOP = 'the last cycle stopped for budget; the budget now allows work: follow the rows';
+export const ROWS_WIN = "the agenda's rows win over the last cycle's note: the note is context, the rows are what to do";
 
 export { protectedEdits };
 
@@ -112,7 +118,8 @@ export function settleStuck() {
 
 export function render(a) {
   const out = [];
-  if (a.lastNext) out.push(`last cycle said next: ${a.lastNext}`);
+  if (a.staleStop) out.push(STALE_STOP);
+  if (a.lastNext) out.push(`last cycle said next (context only: the rows below are what to do): ${a.lastNext}`);
   out.push(`spent today: ${usd(a.spentToday)} · waiting on the owner: ${a.waitingOnOwner}`);
   for (const r of a.rows) out.push(`P${r.p} ${r.kind.padEnd(8)} ${r.what}\n            why: ${r.why}\n            do:  ${r.cmd}`);
   return out.join('\n');
