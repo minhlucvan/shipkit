@@ -2,6 +2,18 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.10 (2026-12-20)
+
+- **A failed product round gets played again after the rework, with no session open.** Once the team has changed
+  your app (anything in `repos/`) since the failed round and the code reviewer has passed the change, `kit run`
+  plays it again before the next cycle. A team note or design doc alone doesn't count, and a code fail on the
+  rework sends the team to fix it, not to pay for another review. Until that round, the team starts no new bets,
+  opportunities or weekly passes.
+- **A stuck Chrome no longer hangs `kit check` or the judge.** Every browser step has a 30 s limit, after which it
+  says "Chrome stopped answering after N s", as a browser problem, not your app's.
+- **Raising the budget gets a budget-stopped team going again.** When the daily budget stopped the work, the stop
+  says "raise the budget in team/config.json", and your raise ends it; any other stop still points at /ask.
+
 ## 2.9.9 (2026-12-20)
 
 - **Only your own /ask session can relay your words.** Recording your decision or idea "from chat" (`--via-chat
