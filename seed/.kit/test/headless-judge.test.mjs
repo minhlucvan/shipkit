@@ -17,7 +17,7 @@ const LOW = 'task=6,feel=5,look=6,clarity=6,delight=5,robustness=6'; // the 2.9.
 
 // the reviewer and the judge: a command agent that records through the CLI, as a headless judge does.
 // FAKE_JUDGE=fail-exit ends without a verdict and exits 1; FAKE_JUDGE=fail-low records a product fail below the bar;
-// FAKE_SLEEP_MS plays a long round first.
+// FAKE_REVIEW=fail records a code fail; FAKE_SLEEP_MS plays a long round first.
 const FAKE = `import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 const prompt = process.argv.at(-1);
@@ -25,7 +25,7 @@ const bet = prompt.match(/bet (B-\\d{8}-\\d{2})/)[1];
 const kind = prompt.includes('code reviewer') ? 'code' : 'product';
 if (kind === 'product' && process.env.FAKE_SLEEP_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLEEP_MS)));
 if (kind === 'product' && process.env.FAKE_JUDGE === 'fail-exit') { console.log('Chrome would not start; no verdict'); process.exit(1); }
-const low = kind === 'product' && process.env.FAKE_JUDGE === 'fail-low';
+const low = (kind === 'product' && process.env.FAKE_JUDGE === 'fail-low') || (kind === 'code' && process.env.FAKE_REVIEW === 'fail');
 const extra = kind === 'product' ? ['--scores', low ? '${LOW}' : '${SCORES}', '--evidence', 'team/judge/' + bet + '/'] : [];
 if (kind === 'product') { fs.mkdirSync('team/judge/' + bet, { recursive: true }); fs.writeFileSync('team/judge/' + bet + '/notes.md', 'played every example'); }
 const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'judge', 'record', bet, '--kind', kind, '--verdict', low ? 'fail' : 'pass', '--notes', kind + ': checked every example', ...extra], { encoding: 'utf8', timeout: 120000 });
@@ -153,20 +153,53 @@ test('(v) a cycle still runs with Bash(./kit judge record *) disallowed, and its
 // I-20261220-80: a 2.9.9 bench failed B-01's first round (task 6, feel 5 … bar 8); four cycles fixed the findings and
 // committed, but the untagged "plays below the bar" row stayed on top of make, so kit run never judged the rework,
 // and the cycles drifted to an opportunities pack and a new bet.
-/** A reviewed bet whose first product round kit run judged as a fail below the bar. */
+/** A reviewed bet, its product in repos/app, whose first product round kit run judged as a fail below the bar.
+ * `rework(n)` commits a change in repos/app (what the judge plays); `review(verdict)` runs the code reviewer. */
 function failedOnce() {
   const p = reviewedProject();
+  p.kit('repo', 'new', 'app', '--kind', 'doc');
+  p.kit('commit', '-m', 'the app repo');
   const r = kitRun(p.dir, [], { FAKE_JUDGE: 'fail-low' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, new RegExp(`^judged ${p.id} in its own process \\(product: fail\\)`, 'm'));
   assert.ok(!fs.existsSync(path.join(p.dir, 'ran')));
   const rework = (n) => {
-    fs.writeFileSync(path.join(p.dir, 'split.js'), `// the player's findings, fixed (${n})\nexport const share = (cents, n) => Math.floor(cents / n);\n`);
+    fs.writeFileSync(path.join(p.dir, 'repos/app/split.md'), `# Split\n\nThe player's findings, fixed (${n}).\n`);
     p.kit('commit', '-m', `rework ${n}: the player's findings`);
   };
+  const review = (verdict = 'pass') => {
+    const v = spawnSync(process.execPath, [CLI, 'judge', 'run', p.id, '--kind', 'code'], { cwd: p.dir, encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir, FAKE_REVIEW: verdict } });
+    assert.match(v.stdout, new RegExp(`^code: ${verdict}$`, 'm'), v.stdout + v.stderr);
+  };
   const top = () => JSON.parse(p.kit('agenda', '--loop', 'make', '--json')).rows[0];
-  return { ...p, rework, top };
+  return { ...p, rework, review, top };
 }
+
+// review 6be3d5d33d966c99: the judge plays only what is in repos/, so only a change there is a rework
+test('after a failed round, a cycle that commits only a team note (a vault note) does not trigger a re-judge', () => {
+  const { dir, kit, top } = failedOnce();
+  kit('kb', 'new', 'decision', 'Split rounds down to the cent', '--source', 'team/judge/');
+  kit('commit', '-m', 'a note on rounding');
+  assert.equal(top().kind, 'quality');
+  assert.equal(top().judge, undefined, JSON.stringify(top()));
+  assert.doesNotMatch(top().what, /reworked/);
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
+  assert.equal(verdicts(dir, 'product').length, 1, 'one product verdict');
+});
+
+test('a code fail on the rework: make\'s row is the fix, not another review; after a fix commit in the repo, the review returns', () => {
+  const { id, rework, review, top } = failedOnce();
+  rework(1);
+  review('fail');
+  assert.equal(top().judge, undefined);
+  assert.equal(top().cmd, `/build ${id}: fix what the reviewer listed (./kit judge list ${id}), commit, then ./kit judge run ${id} --kind code`);
+  rework(2);
+  assert.equal(top().cmd, `./kit judge run ${id} --kind code (the reviewer reads the rework; then kit run plays it)`);
+  review('pass');
+  assert.equal(top().judge, id);
+});
 
 // review 4f4b493662d9c3cc: the team folder's head is in the code state, and `kit commit` stages the loop log, so every
 // cycle ending in a commit looked like a rework and kit run paid for a product round on an unchanged product
