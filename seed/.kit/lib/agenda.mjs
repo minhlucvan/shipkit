@@ -57,6 +57,7 @@ export function build({ loop = '' } = {}) {
   } else rows.push(...kickoff.tasks(bets.all()));
   const users = bets.all().filter((x) => bets.ACTIVE.includes(x.stage) && ['new', 'change'].includes(x.ui));
   if (users.length && quality.problem()) rows.push({ p: 1, kind: 'quality', what: quality.problem(), why: `${users[0].id} is built for users, and nothing says how this product is judged`, cmd: '/design: write product/quality.md (the hardest user, the method, the dimensions); the player scores by it' });
+  let reworked = false; // a bet below the bar whose rework is done: its round comes before any new work
   for (const b of bets.all().filter((x) => bets.IN_PROGRESS.includes(x.stage))) {
     // the play loop's work: a round on every build that changed since the last one
     const played = judge.latest(b.id, 'product');
@@ -68,7 +69,15 @@ export function build({ loop = '' } = {}) {
     const r = judge.rounds(b.id);
     const last = r.rounds.at(-1);
     if (r.stuck) rows.push({ p: 1, kind: 'quality', what: `${b.id} quality is stuck: three play rounds and ${last.weakest} is still ${last.min} (bar ${r.bar})`, why: 'polishing the same approach again will not lift it', cmd: `change the approach for ${last.weakest} (stack, art, design), or ask the owner for a direction: ./kit judge rounds ${b.id}` });
-    else if (last && last.verdict !== 'pass') rows.push({ p: 2, kind: 'quality', what: `${b.id} plays below the bar: ${Object.entries(last.scores).filter(([, v]) => v < r.bar).map(([k, v]) => `${k} ${v}`).join(', ')} (bar ${r.bar})`, why: 'the play loop scored it; the owner only sees work at the bar', cmd: `/build ${b.id}: fix what the player listed, worst first (./kit judge list ${b.id}), then play it again` });
+    else if (last && last.verdict !== 'pass') {
+      const below = `${b.id} plays below the bar: ${Object.entries(last.scores).filter(([, v]) => v < r.bar).map(([k, v]) => `${k} ${v}`).join(', ')} (bar ${r.bar})`;
+      // I-20261220-80: once the build changed since the failed round the rework is done, and the next thing is a
+      // round on it (kit run judges a row tagged `judge`); on the same build, make reworks
+      if (played?.head && played.head !== head && (b.stage === 'reviewed' || apps().length)) {
+        reworked = true;
+        rows.push({ p: 2, kind: 'quality', judge: b.id, what: `${below}; reworked since that round: play it again`, why: 'the build changed since the failed round: a round on it says whether the rework lifted it', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge run ${b.id} --kind product (a round on the reworked build)` });
+      } else rows.push({ p: 2, kind: 'quality', what: below, why: 'the play loop scored it; the owner only sees work at the bar', cmd: `/build ${b.id}: fix what the player listed, worst first (./kit judge list ${b.id}), then play it again` });
+    }
   }
   rows.push(...outbox.tasks(), ...inbox.tasks(), ...bets.tasks(), ...vault.tasks().filter((r) => r.p > 0));
   // a reviewed bet with no product verdict on this build needs a round (kit run starts it); with one, it advances
@@ -95,6 +104,9 @@ export function build({ loop = '' } = {}) {
     const st = vault.stale();
     rows.push({ p: 3, kind: 'monthly', what: `structure pass: ${st.length} knowledge note(s) due a recheck; the constitution and skills against their caps`, why: Number.isFinite(month) ? `last one ${month} days ago` : 'never run', cmd: '/improve monthly: recheck or delete stale notes, ./kit kb index, remove one rule, skill or document that no longer earns its place, delete dead code' });
   }
+  // finish one before starting the next (I-20261220-80): while a reworked bet waits for its round, no new bet (the
+  // next one, or the owner's picks to open), no opportunities pack and no weekly pass; what the owner must answer stays
+  if (reworked) for (let k = rows.length - 1; k >= 0; k--) if (rows[k].starts || ['propose', 'weekly'].includes(rows[k].kind)) rows.splice(k, 1);
   // a loop sees its own rows: play its rounds and its steering, make everything else
   if (loop) for (let k = rows.length - 1; k >= 0; k--) if ((rows[k].loop || 'make') !== loop && rows[k].p > 0) rows.splice(k, 1);
   if (rows.length === 0) rows.push({ p: 9, kind: 'quiet', what: 'nothing on the agenda', why: 'inbox empty, no bets open, nothing from the owner', cmd: './kit loop log --note "quiet" --done quiet' });
