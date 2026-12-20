@@ -1,10 +1,10 @@
 // The doorbell (B-20261220-05): one desktop notification per new thing that waits for the owner.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 
@@ -31,7 +31,7 @@ const judged = (bet, { pass }) => {
 const DAY = '2001-02-03';
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-bell-'));
+  tmp = tempDir('kit-bell-');
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 5 } }));
   process.env.KIT_ROOT = tmp;
   process.env.KIT_TODAY = DAY;
@@ -563,7 +563,7 @@ test('a stop after a recovery rings again: fail, a run that works, fail', async 
 // I-20261220-47: the portal says what the owner must do first.
 test('a fresh portal leads with the kickoff interview, and never says the team is working when no loop ticked today', async () => {
   const packs = await import('../lib/packs.mjs');
-  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-fresh-'));
+  const fresh = tempDir('kit-fresh-');
   fs.mkdirSync(path.join(fresh, 'team'), { recursive: true });
   fs.mkdirSync(path.join(fresh, 'product'), { recursive: true });
   fs.writeFileSync(path.join(fresh, 'team/config.json'), JSON.stringify({ name: 'f' }));
@@ -605,7 +605,7 @@ test('at #turn the items marked new come first', async () => {
 // `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
 async function newProject({ bet = false, overCap = !bet, interview = false } = {}) {
   const { execFileSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
+  const dir = tempDir('kit-stuck-');
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
@@ -988,7 +988,7 @@ test('an ordinary cost note is no budget stop: no stale-stop flag', async () => 
 
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-noagenda-'));
+  const dir = tempDir('kit-noagenda-');
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 'n' }));
   fs.writeFileSync(path.join(dir, 'team/repos.json'), '{ not json');

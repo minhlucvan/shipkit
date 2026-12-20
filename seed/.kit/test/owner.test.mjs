@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
 import { chats, said } from './said.mjs';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -21,7 +21,7 @@ const lib = (n) => import(path.join(SEED, '.kit', 'lib', `${n}.mjs`));
 const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-guard-'));
+  tmp = tempDir('kit-guard-');
   put('team/config.json', '{"name":"g"}');
   put('team/rules/app.json', fs.readFileSync(path.join(SEED, '.kit/repos/code/rules.json'), 'utf8'));
   put('team/repos.json', '{"app":{"kind":"code","path":"repos/app"}}');
@@ -138,7 +138,7 @@ test('a project starts with a kickoff: the interview, research, directions, arch
 const PACK = '## The ask\n\nSign off.\n\n## Problem\n\nbills are split by hand\n\n## Evidence\n\n[research](../research/kickoff.md)\n\n## Options\n\n### A\n\ncalculator\n\n### B\n\nshared tab\n\n## Recommendation\n\nA\n\n## Cost\n\n$12 for milestone 1\n\n## Milestone 1\n\na calculator on your phone\n';
 const OPTIONS = ['go with A', 'go with B', 'change: <what>'];
 async function inProject(fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-kickoff-'));
+  const dir = tempDir('kit-kickoff-');
   const w = (p, s) => {
     fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
     fs.writeFileSync(path.join(dir, p), s);

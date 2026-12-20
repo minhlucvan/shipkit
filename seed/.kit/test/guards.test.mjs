@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -20,7 +21,7 @@ const lib = (n) => import(path.join(SEED, '.kit', 'lib', `${n}.mjs`));
 const kit = (...a) => spawnSync('node', [path.join(SEED, '.kit', 'cli.mjs'), ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-guard-'));
+  tmp = tempDir('kit-guard-');
   put('team/config.json', '{"name":"g"}');
   put('team/rules/app.json', fs.readFileSync(path.join(SEED, '.kit/repos/code/rules.json'), 'utf8'));
   put('team/repos.json', '{"app":{"kind":"code","path":"repos/app"}}');
@@ -333,7 +334,7 @@ test('a paid tool gets only the keys the owner granted, and stops at its cap', a
 test('an open session is priced from its transcript, once, and headless runs are not counted again', async () => {
   const sessions = await lib('sessions');
   const ledger = await lib('ledger');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-tx-'));
+  const dir = tempDir('kit-tx-');
   process.env.KIT_TRANSCRIPTS = dir;
   const msg = (id, usage) => JSON.stringify({ type: 'assistant', message: { id, model: 'claude-opus-5-5', usage } });
   // the same message streamed twice: counted once, at its last usage

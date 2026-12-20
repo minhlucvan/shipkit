@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -23,7 +23,7 @@ const commitAll = (dir) => {
 };
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-floor-'));
+  tmp = tempDir('kit-floor-');
   put('team/config.json', '{"name":"f"}');
   put('team/rules.json', fs.readFileSync(path.join(SEED, '.kit/repos/code/rules.json'), 'utf8'));
   put('team/repos.json', '{"app":{"kind":"code","path":"repos/app"}}');

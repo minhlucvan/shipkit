@@ -1,11 +1,11 @@
 // A bet from idea to graded, through every gate, with a fake judge agent.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
 import { chats, said } from './said.mjs';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -16,7 +16,7 @@ const put = (p, s) => {
 const lib = (m) => import(`../lib/${m}.mjs`);
 
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-flow-'));
+  tmp = tempDir('kit-flow-');
   // A fake reviewer and judge: records the verdict named in FAKE_VERDICT through the real kit API.
   put(
     'fake-judge.mjs',

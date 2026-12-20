@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
+import { tempDir } from './tmp.mjs';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tmp;
@@ -19,7 +19,7 @@ const gitTeam = (...a) => execFileSync('git', a, { cwd: tmp, encoding: 'utf8' })
 const lib = (m) => import(`../lib/${m}.mjs`);
 
 before(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kit-swarm-')));
+  tmp = fs.realpathSync(tempDir('kit-swarm-'));
   // A fake worker: in the checkout its prompt names, writes one file in the first path it owns (or outside, when
   // told), records its env, commits there.
   put(

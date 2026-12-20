@@ -1,6 +1,7 @@
 // A browser for the judge, with no dependencies: drives the installed Chrome (or Chromium, Edge) over the
-// DevTools protocol. One call runs a list of steps against one page and prints what it saw; the profile lives in
-// .kit/state/browser, so storage survives between calls the way it does for a returning user.
+// DevTools protocol. One call runs a list of steps against one page and prints what it saw. Its profile lives in
+// .kit/state/browser for that call only: it is removed once Chrome has exited (I-20261220-76: profiles filled the
+// disk), so each call is a first visit. A returning user is played within one call: steps, then reload, then steps.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -217,7 +218,11 @@ export async function browse(steps, { out = '', headless = true } = {}) {
     try {
       ws?.close();
     } catch {}
+    // Chrome writes its profile as it exits: wait for the exit (5 s at most), then remove the folder
+    const exited = proc.exitCode !== null || proc.signalCode !== null ? Promise.resolve() : new Promise((r) => proc.once('exit', r));
     proc.kill();
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 5000).unref())]);
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
   }
   return { lines, files, errors };
 }

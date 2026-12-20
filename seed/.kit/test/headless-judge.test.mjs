@@ -6,10 +6,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 const SCORES = 'task=9,feel=9,look=9,clarity=9,delight=9,robustness=9';
@@ -34,7 +34,7 @@ const QUALITY = '# Quality\n\n## The hardest user\n\nA diner on an old phone.\n\
 
 /** A project with one bet at `reviewed` (a code pass, no product verdict yet), reached through ./kit. */
 function reviewedProject() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-hjudge-'));
+  const dir = tempDir('kit-hjudge-');
   const put = (p, s) => {
     fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
     fs.writeFileSync(path.join(dir, p), s);
@@ -138,7 +138,7 @@ test('(v) a cycle still runs with Bash(./kit judge record *) disallowed, and its
   assert.equal(row.cmd, 'log the cycle as quiet: kit run judges it before the next cycle', 'inside a cycle: a wait, which stuck skips');
   assert.equal(row.judge, id);
   // a project on the default (claude) driver: the cycle's command, as dry-run prints it without starting it
-  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-hjudge-plain-'));
+  const plain = tempDir('kit-hjudge-plain-');
   fs.mkdirSync(path.join(plain, 'team'), { recursive: true });
   fs.writeFileSync(path.join(plain, 'team/config.json'), JSON.stringify({ name: 'p', budget: { perCycleUsd: 2, perDayUsd: 1000 } }));
   const r = kitRun(plain, ['--dry-run']);

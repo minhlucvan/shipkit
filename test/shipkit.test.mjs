@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { tempDir } from '../seed/.kit/test/tmp.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shipkit = (...a) => execFileSync('node', [path.join(REPO, 'shipkit.mjs'), ...a], { encoding: 'utf8' });
 const kit = (dir, ...a) => spawnSync(path.join(dir, 'kit'), a, { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'shipkit-'));
+const tmp = () => tempDir('shipkit-');
 /** The rules file of a project's app (the repo whose rules have an app url), and that url. */
 function app(dir) {
   const rules = fs.readdirSync(path.join(dir, 'team/rules')).filter((f) => f.endsWith('.json')).map((f) => path.join(dir, 'team/rules', f));

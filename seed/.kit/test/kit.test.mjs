@@ -1,14 +1,14 @@
 // node --test .kit/test/*.test.mjs   (from the project root)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
 import { chats, said } from './said.mjs';
+import { tempDir } from './tmp.mjs';
 
 let tmp;
 before(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-test-'));
+  tmp = tempDir('kit-test-');
   fs.mkdirSync(path.join(tmp, 'team'), { recursive: true });
   fs.writeFileSync(path.join(tmp, 'team/config.json'), JSON.stringify({ name: 't', caps: { constitutionLines: 5, skills: 1, skillLines: 3 }, budget: { perCycleUsd: 1, perDayUsd: 3 } }));
   fs.writeFileSync(path.join(tmp, 'CLAUDE.md'), 'a\nb\n');
@@ -127,11 +127,11 @@ describe('agenda and friction', () => {
 describe('run', () => {
   test('under the test runner a kit run with no agent configured refuses a real model run and spends nothing', async () => {
     const { spawnSync } = await import('node:child_process');
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-nomodel-'));
+    const root = tempDir('kit-nomodel-');
     fs.mkdirSync(path.join(root, 'team'), { recursive: true });
     fs.writeFileSync(path.join(root, 'team/config.json'), JSON.stringify({ name: 'n', budget: { perCycleUsd: 1, perDayUsd: 100 } }));
     // a belt as well as the braces: no claude on this PATH, so even a broken refusal cannot spend
-    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-nopath-'));
+    const empty = tempDir('kit-nopath-');
     const cli = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'cli.mjs');
     const r = spawnSync(process.execPath, [cli, 'run'], { cwd: root, encoding: 'utf8', env: { ...process.env, KIT_ROOT: root, PATH: empty } });
     assert.notEqual(r.status, 0);
@@ -166,18 +166,14 @@ describe('run', () => {
 // leaves it empty: every test file removes what it made, on failure too.
 test('a slice of the suite leaves an empty TMPDIR empty', async () => {
   const { spawnSync } = await import('node:child_process');
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-tmpdir-'));
-  try {
-    const here = path.dirname(new URL(import.meta.url).pathname);
-    const files = ['check', 'grow', 'floor', 'headless-judge', 'owner'].map((n) => path.join(here, `${n}.test.mjs`));
-    const env = { ...process.env, TMPDIR: empty, TMP: empty, TEMP: empty };
-    delete env.NODE_TEST_CONTEXT;
-    delete env.KIT_ROOT;
-    delete env.KIT_TRANSCRIPTS;
-    const r = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', env, timeout: 300000 });
-    assert.equal(r.status, 0, (r.stdout + r.stderr).slice(-3000));
-    assert.deepEqual(fs.readdirSync(empty), [], 'what the slice left in TMPDIR');
-  } finally {
-    fs.rmSync(empty, { recursive: true, force: true });
-  }
+  const empty = tempDir('kit-tmpdir-');
+  const here = path.dirname(new URL(import.meta.url).pathname);
+  const files = ['check', 'grow', 'floor', 'headless-judge', 'owner'].map((n) => path.join(here, `${n}.test.mjs`));
+  const env = { ...process.env, TMPDIR: empty, TMP: empty, TEMP: empty };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.KIT_ROOT;
+  delete env.KIT_TRANSCRIPTS;
+  const r = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', env, timeout: 300000 });
+  assert.equal(r.status, 0, (r.stdout + r.stderr).slice(-3000));
+  assert.deepEqual(fs.readdirSync(empty), [], 'what the slice left in TMPDIR');
 });

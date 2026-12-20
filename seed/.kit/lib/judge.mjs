@@ -268,8 +268,8 @@ Run it with ./kit browse --file team/judge/${b.id}/play.steps; it must pass. Whe
 it is replayed in every check from then on, so what they accepted cannot quietly break.
 ${session ? 'Use it through your browser tools (navigate, click, type, screenshot), as a user would; if you have none, use' : 'Use it through a real browser:'} ./kit browse "goto <url>" "type <selector> <text>" "click <selector>" "text" "shot <name>"
 --out team/judge/${b.id} (./kit browse alone lists the steps: size 375x812 for a phone, pdf for print, offline on, reload).
-Find selectors with "eval document.body.innerHTML.slice(0, 4000)"; storage survives between calls, like a returning
-user. Check it on a laptop and a phone size, and anything the vision promises (print, offline, saved work).
+Find selectors with "eval document.body.innerHTML.slice(0, 4000)"; each call starts with empty storage, so play a
+returning user within one call (steps, reload, steps). Check it on a laptop and a phone size, and anything the vision promises (print, offline, saved work).
 Save evidence under team/judge/${b.id}/: notes.md with each step and what you saw, and the screenshots. No evidence, no pass.
 Finish by running exactly one of:
   ./kit judge record ${b.id} --kind product --verdict pass --scores "${scoreLine}" --evidence team/judge/${b.id}/ --notes "<each example: what you did, what you saw>"
