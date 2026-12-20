@@ -451,13 +451,11 @@ test('the day is pinned: the ledger, the budget stop and a kit subprocess all us
 });
 
 // I-20261220-45: two cycles in a row that could not move the same work: the team is stuck, and the owner is told.
-test('two cycles in a row that could not move the same work: kit run stops, rings "The team is stuck" once, #banner, brief says stuck', async () => {
-  const run = await import('../lib/run.mjs');
+test('two cycles in a row that could not move the same work: it rings "The team is stuck" once, #banner, brief says stuck', async () => {
   const brief = await import('../lib/brief.mjs');
   const packs = await import('../lib/packs.mjs');
   const ledger = await import('../lib/ledger.mjs');
-  put('.fake/cycle.cjs', `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, '.fake/ran'))}, 'yes');\n`);
-  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/cycle.cjs')] } }));
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 } }));
   const top = { p: 1, kind: 'kickoff', what: 'B-20261220-01 cannot advance: the kickoff reads as rework', cmd: './kit bet advance B-20261220-01' };
   ledger.logCycle({ note: 'Re-ran ./kit kickoff: sign-off still reads rework. Nothing changed.', done: [], top });
   assert.deepEqual(packs.refresh(), [], 'one cycle that could not move is not stuck yet');
@@ -472,11 +470,7 @@ test('two cycles in a row that could not move the same work: kit run stops, ring
   const text = brief.render(brief.build());
   assert.match(text, /Loop is stuck: 2 cycles in a row could not move "B-20261220-01 cannot advance: the kickoff reads as rework"/);
   assert.doesNotMatch(text, /Loop is on/);
-  const r = await run.run();
-  assert.equal(r.ran, false);
-  assert.match(r.reason, /^the team is stuck: 2 cycles in a row could not move/);
-  assert.ok(!fs.existsSync(path.join(tmp, '.fake/ran')), 'no cycle is paid for while the team is stuck');
-  assert.deepEqual(r.told, [], 'it rang once');
+  // kit run while stuck: in 'stuck, and nothing changed', on a real agenda top (this top is hand-written)
   ledger.logCycle({ note: 'The owner said: approve it again. Advanced B-20261220-01.', done: ['build'], top });
   assert.doesNotMatch(brief.render(brief.build()), /Loop is stuck/, 'a cycle that moved clears it');
   assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /The team is stuck/);
@@ -593,8 +587,9 @@ test('stuck, and nothing changed: kit run still refuses, and says so', () => stu
   const run = await import('../lib/run.mjs');
   const r = await run.run();
   assert.equal(r.ran, false);
-  assert.match(r.reason, /^the team is stuck/);
-  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+  assert.match(r.reason, /^the team is stuck: 2 cycles in a row could not move/);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')), 'no cycle is paid for while the team is stuck');
+  assert.deepEqual(r.told, [], 'it rang once, when the second cycle logged');
   assert.equal((await run.run()).ran, false, 'still stuck');
 }));
 

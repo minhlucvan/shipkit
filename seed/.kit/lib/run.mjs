@@ -136,6 +136,9 @@ export async function run({ dryRun = false, budget } = {}) {
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
   if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
+  // the cause fixed ends a stuck episode: the loop's agenda top is other work now (ledger.stuck remembers it)
+  const was = ledger.stuck();
+  if (was) ledger.stuck({ top: (await import('./agenda.mjs')).build({ loop: was.loop }).rows[0] });
   const stuck = stops().find((x) => x.state === 'stuck');
   if (stuck) return { ran: false, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told() }) };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
