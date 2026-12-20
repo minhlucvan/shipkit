@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as ledger from './ledger.mjs';
 import { protectedEdits } from './protected.mjs';
+import { productPass } from './release-gate.mjs';
 import { config, file, localDate, now, usd } from './store.mjs';
 
 const STATE = () => file('.kit', 'state', 'notified.json');
@@ -24,7 +25,8 @@ const rec = (r) => (r.recommend ? ` The team recommends: ${end(r.recommend)}` : 
 /** Every outbox kind (outbox.POLICY): what it asks of the owner, counted as try, look or decide, and its line.
  * Only true decisions say "Your call"; review packs are things to look at. */
 const KIND = {
-  release: ['try', (r) => `Ready to try: ${r.title}. The judge played it first.`],
+  // "played" only when the judge's product pass is recorded; a small no-UI bet is delivered on review and checks
+  release: ['try', (r) => `Ready to try: ${r.title}. ${r.played ? 'The judge played it first.' : 'Reviewed and checked.'}`],
   preview: ['look', (r) => `Screens to look at before they are built: ${r.title}. Yes, or what to change.`],
   direction: ['decide', (r) => `Your call: ${end(r.title)}${rec(r)}`],
   spend: ['decide', (r) => `Your call: ${end(r.title)}${rec(r)}`],
@@ -128,7 +130,8 @@ export function desktopShow(text) {
 export function bell({ items = [], desktop = true, dir, show = desktopShow }) {
   const state = read();
   const stopped = stops().find((s) => !state.rung.includes(stopKey(s))) || null;
-  const got = ring({ items, stopped, rung: state.rung });
+  const told = items.map((r) => (r.kind === 'release' ? { ...r, played: productPass(r.bet) } : r));
+  const got = ring({ items: told, stopped, rung: state.rung });
   const next = { ...state, cycle: ledger.cycles().length };
   const named = got ? got.keys.filter((k) => !k.startsWith('stop:')) : [];
   if (got) Object.assign(next, { rung: [...state.rung, ...got.keys], at: now() }, named.length ? { last: named } : {});

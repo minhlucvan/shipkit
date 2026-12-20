@@ -119,6 +119,9 @@ async function told() {
   }
 }
 
+/** A run's result line, then what the doorbell told the owner, in the line the lead forwards to the phone. */
+export const withTold = (text, ...rs) => [text, ...rs.filter((r) => r?.told?.length).map((r) => `told the owner (desktop): ${r.told.join(' | ')}`)].join('\n');
+
 /** One unattended cycle. */
 export async function run({ dryRun = false, budget } = {}) {
   const c = config();

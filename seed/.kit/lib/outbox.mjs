@@ -11,8 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import * as judge from './judge.mjs';
 import * as packs from './packs.mjs';
+import { undeliverable } from './release-gate.mjs';
 import { append, merged, nextId, now, file } from './store.mjs';
 import { transcriptsDir } from './sessions.mjs';
 
@@ -52,8 +52,8 @@ export function add(title, { detail = '', from = 'cycle', kind = 'direction', re
   }
   if (NEEDS_BET.includes(kind) && !bet) throw new Error(`a ${kind} request names its bet: --bet B-...`);
   if (kind === 'release') {
-    const why = judge.undeliverable(bet); // the same gate as kit deliver: the owner never tries what the judge did not pass
-    if (why.length) throw new Error(`${why.join('; ')}. A release goes to the owner only through ./kit deliver ${bet}, and only after the judge's pass.`);
+    const why = undeliverable(bet); // kit deliver's own gate: no side door to the owner
+    if (why.length) throw new Error(`${why.join('; ')}. A release goes to the owner only through ./kit deliver ${bet}.`);
   }
   if (kind === 'direction' && (options.length < 2 || !String(recommend).trim())) throw new Error('a direction request gives at least two --option and a --recommend, so the owner can answer with one word');
   if (packs.NEEDS_PACK.includes(kind) || pack) {

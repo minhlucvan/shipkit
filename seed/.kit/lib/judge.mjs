@@ -18,6 +18,7 @@ import * as bets from './bets.mjs';
 import * as ledger from './ledger.mjs';
 import * as outbox from './outbox.mjs';
 import * as quality from './quality.mjs';
+import { latest, undeliverable, verdicts } from './release-gate.mjs';
 import * as repos from './repos.mjs';
 import { budgetFor, runAgent } from './run.mjs';
 import { append, config, file, now, readLog, root } from './store.mjs';
@@ -207,18 +208,7 @@ export function diff(betId) {
   return out.join('\n\n') || 'no changes since the bet started';
 }
 
-export function verdicts(bet, from = 0) {
-  const rows = readLog(LOG).map((r, i) => ({ ...r, i }));
-  const ok = new Map(rows.filter((r) => r.type === 'confirm').map((r) => [r.token, r]));
-  const same = (r) => ok.has(r.token) && ok.get(r.token).bet === r.bet && ok.get(r.token).kind === r.kind;
-  return rows.filter((r) => r.i >= from && r.type === 'verdict' && same(r) && (!bet || r.bet === bet)).map(({ i, ...r }) => ({ ...r, head: ok.get(r.token).head || '' }));
-}
-
-/** The latest confirmed verdict of a kind since the bet's build (re)started. */
-export function latest(bet, kind) {
-  const b = bets.get(bet);
-  return verdicts(bet, b.verdictsFrom || 0).filter((v) => v.kind === kind).at(-1) || null;
-}
+export { latest, verdicts }; // they live in release-gate.mjs, a leaf the outbox and the doorbell read too
 
 const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
 
@@ -316,17 +306,7 @@ export async function run(bet, { kind }) {
   }
 }
 
-/** Why a bet cannot go to the owner to try (empty: it can): it must exist, be judged, and hold the judge's product
- * pass since its build (re)started. `kit deliver` and every release request ask this one question. */
-export function undeliverable(bet) {
-  const b = bets.all().find((x) => x.id === bet);
-  if (!b) return [`no bet ${bet}`];
-  if (b.stage !== 'judged') return [`${bet} is ${b.stage}: only a judged bet is delivered`];
-  if (latest(bet, 'product')?.verdict !== 'pass') return [`${bet} has no product pass from the judge since its build started: kit judge run ${bet} --kind product`];
-  return [];
-}
-
-/** Hand a judged bet to the owner. */
+/** Hand a judged bet to the owner, through the release gate every release request goes through. */
 export function deliver(bet) {
   const why = undeliverable(bet);
   if (why.length) throw new Error(why.join('; '));
