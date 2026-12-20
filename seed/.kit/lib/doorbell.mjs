@@ -1,17 +1,23 @@
 // The doorbell: one desktop notification per new thing that waits for the owner, never twice for the same thing.
 // `ring()` is the rule, pure: given the open outbox, the loop's stop state and what was already rung, the one line
-// to say and the showroom anchor its click lands on, or null. `bell()` reads and writes: what was rung lives in
-// .kit/state/notified.json (kit state, not the team ledger). macOS `display notification` takes only a body, a
-// title, a subtitle and a sound (StandardAdditions.sdef): no click target. So the click lands through a door,
-// one per anchor, <portal>/bell-<anchor>.html, redirecting to index.html#<anchor>; the notification and the printed
-// line name it in full (only the spoken text is ever cut).
+// to say and the portal anchor its click lands on, or null. `bell()` reads and writes: what was rung, when, and the
+// last cycle end it saw live in .kit/state/notified.json (kit state, not the team ledger). It rings at a cycle's
+// end (`cycleEnded()`: a loop log since the last look), so a cycle's filings ring once, and at once for a stop.
+// macOS `display notification` takes only a body, a title, a subtitle and a sound (StandardAdditions.sdef): no click
+// target. So the click lands through a door, one per anchor, <portal>/bell-<anchor>.html, redirecting to
+// index.html#<anchor>; the notification and the returned lines name it in full (only the spoken text is ever cut).
+// The lines are returned always: where no desktop notification can show (Linux, notifications off), the caller
+// prints them, and the lead passes them on.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ledger from './ledger.mjs';
-import { config, file, localDate, usd } from './store.mjs';
+import { protectedEdits } from './protected.mjs';
+import { config, file, localDate, now, usd } from './store.mjs';
 
-const RUNG = () => file('.kit', 'state', 'notified.json');
+const STATE = () => file('.kit', 'state', 'notified.json');
+/** No desktop notification: switched off, or under a test. */
+export const quiet = () => Boolean(config().notify?.desktop === false || process.env.NODE_TEST_CONTEXT || process.env.KIT_NO_NOTIFY);
 
 const end = (s) => (/[.?!]$/.test(s) ? s : `${s}.`);
 const rec = (r) => (r.recommend ? ` The team recommends: ${end(r.recommend)}` : '');
@@ -31,15 +37,17 @@ const KIND = {
 const kind = (r) => KIND[r.kind] || ['look', (x) => `Waiting for you: ${end(x.title)}`];
 const COUNT = [['try', 'to try'], ['look', 'to look at'], ['decide', 'to decide']];
 
-/** The one message to ring, or null. items: outbox records; stopped: { why, when, day, cap } or null; rung: keys
- * told. A stop is keyed by its day and the cap it hit, so a raised cap that is hit again rings again. */
+const stopKey = (s) => `stop:${s.day}:${s.key}`;
+
+/** The one message to ring, or null. items: outbox records; stopped: { why, next, day, key } or null; rung: keys
+ * told. A stop is keyed by its day and its key (the cap it hit, or the protected file), so a raised cap that is hit
+ * again, or a second protected file, rings again. */
 export function ring({ items = [], stopped = null, rung = [] } = {}) {
   const fresh = items.filter((r) => r.status === 'open' && !rung.includes(r.id));
-  const stopKey = stopped && `stop:${stopped.day}:${stopped.cap}`;
-  const stop = stopped && !rung.includes(stopKey) ? stopped : null;
-  const keys = [...fresh.map((r) => r.id), ...(stop ? [stopKey] : [])];
+  const stop = stopped && !rung.includes(stopKey(stopped)) ? stopped : null;
+  const keys = [...fresh.map((r) => r.id), ...(stop ? [stopKey(stop)] : [])];
   if (!keys.length) return null;
-  const halt = stop ? `The team stopped: ${stop.why}. It starts again ${stop.when}, or raise today's cap.` : '';
+  const halt = stop ? `The team stopped: ${stop.why}. ${stop.next}` : '';
   if (!fresh.length) return { say: halt, land: '#banner', keys };
   const wants = fresh.map((r) => kind(r)[0]);
   const say =
@@ -49,11 +57,20 @@ export function ring({ items = [], stopped = null, rung = [] } = {}) {
   return { say: [say, halt].filter(Boolean).join(' '), land: fresh.length === 1 && !stop ? `#${fresh[0].id}` : '#turn', keys };
 }
 
-/** Whether the loop is stopped today, and why: the same reason `kit run` gives. */
+/** Whether the loop is stopped on today's budget, and why: the same reason `kit run` gives. */
 export function stopState() {
-  const day = config().budget.perDayUsd;
+  const cap = config().budget.perDayUsd;
   const spent = ledger.spentToday();
-  return spent >= day ? { why: `daily budget spent: ${usd(spent)} of ${usd(day)}`, when: 'tomorrow', day: localDate(), cap: day } : null;
+  if (spent < cap) return null;
+  return { why: `daily budget spent: ${usd(spent)} of ${usd(cap)}`, next: "It starts again tomorrow, or raise today's cap.", how: "It starts again tomorrow, or raise today's cap in team/config.json.", day: localDate(), key: cap };
+}
+
+/** Every stop now, as the agenda's P0 rows see them: each protected file with an uncommitted edit (keyed by its
+ * file), then today's budget. `next` ends the notification, `how` the portal's banner. */
+export function stops() {
+  const resume = 'It starts again when you commit or revert it.';
+  const edits = protectedEdits().map((f) => ({ why: `${f} has an uncommitted edit`, next: resume, how: resume, day: localDate(), key: `protected:${f}` }));
+  return [...edits, stopState()].filter(Boolean);
 }
 
 /** The osascript line: the spoken text is cut to fit, the door's path never is. */
@@ -62,26 +79,45 @@ export function script({ say, title, door }) {
   return `display notification ${q(String(say).slice(0, 220))} with title ${q(title)} subtitle ${q(`open ${door}`)}`;
 }
 
-/** Ring the doorbell for what is new: remembers it, writes the door, shows the notification (macOS). Returns the
- * lines said, the last one how to open the showroom where the click lands. */
-export function bell({ items = [], desktop = true, dir }) {
-  let rung = [];
+function read() {
   try {
-    rung = JSON.parse(fs.readFileSync(RUNG(), 'utf8'));
-  } catch {}
-  const got = ring({ items, stopped: stopState(), rung });
+    const s = JSON.parse(fs.readFileSync(STATE(), 'utf8'));
+    return Array.isArray(s) ? { rung: s } : s; // before B-20261220-05 the state was the list of ids
+  } catch {
+    return { rung: [] };
+  }
+}
+
+/** A loop log since the bell last looked: a cycle ended, so it is time to ring. */
+export const cycleEnded = () => ledger.cycles().length > (read().cycle ?? 0);
+
+/** The desktop notification (macOS); false where none can show. */
+export function desktopShow(text) {
+  if (process.platform !== 'darwin') return false;
+  try {
+    execFileSync('osascript', ['-e', text], { stdio: 'ignore', timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Ring the doorbell for what is new, and for the first stop not yet rung: remembers it, writes the door, shows
+ * the notification through `show`. Returns the lines said, the last one how to open the portal where the click
+ * lands; the caller prints them, so a ring no desktop can show still reaches the owner. */
+export function bell({ items = [], desktop = true, dir, show = desktopShow }) {
+  const state = read();
+  const stopped = stops().find((s) => !state.rung.includes(stopKey(s))) || null;
+  const got = ring({ items, stopped, rung: state.rung });
+  const next = { ...state, cycle: ledger.cycles().length };
+  if (got) Object.assign(next, { rung: [...state.rung, ...got.keys], at: now() });
+  fs.mkdirSync(path.dirname(STATE()), { recursive: true });
+  fs.writeFileSync(STATE(), JSON.stringify(next));
   if (!got) return [];
-  fs.mkdirSync(path.dirname(RUNG()), { recursive: true });
-  fs.writeFileSync(RUNG(), JSON.stringify([...rung, ...got.keys]));
   const door = file(dir, `bell-${got.land.slice(1)}.html`);
   fs.mkdirSync(path.dirname(door), { recursive: true });
   const to = `index.html${got.land}`;
-  fs.writeFileSync(door, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><a href="${to}">Open the showroom</a>\n`);
-  const off = config().notify?.desktop === false || process.env.NODE_TEST_CONTEXT || process.env.KIT_NO_NOTIFY;
-  if (desktop && !off && process.platform === 'darwin') {
-    try {
-      execFileSync('osascript', ['-e', script({ say: got.say, title: path.basename(file()), door })], { stdio: 'ignore', timeout: 5000 });
-    } catch {}
-  }
+  fs.writeFileSync(door, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to}"><a href="${to}">Open the portal</a>\n`);
+  if (desktop && !quiet()) show(script({ say: got.say, title: path.basename(file()), door }));
   return [got.say, `open ${door}  (lands on ${got.land})`];
 }

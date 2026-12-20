@@ -16,9 +16,9 @@ import { apps } from './app.mjs';
 import * as ledger from './ledger.mjs';
 import * as kickoff from './kickoff.mjs';
 import * as outbox from './outbox.mjs';
+import { protectedEdits } from './protected.mjs';
 import * as repos from './repos.mjs';
 import * as vault from './vault.mjs';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { config, file, usd } from './store.mjs';
 
@@ -95,17 +95,7 @@ export function build({ loop = '' } = {}) {
   return { rows, waitingOnOwner: outbox.openItems().length, lastNext: last?.next || '', spentToday: spent };
 }
 
-const PROTECTED = ['CLAUDE.md', 'team/config.json', 'team/repos.json', 'product/brief.md', 'product/vision.md', 'product/users.md', 'product/non-goals.md', '.claude/settings.json'];
-
-/** Owner files and kit config with uncommitted edits: the loop must not build on a change nobody committed. */
-export function protectedEdits() {
-  try {
-    const out = execFileSync('git', ['status', '--porcelain', '--', ...PROTECTED], { cwd: file(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return out.split('\n').filter(Boolean).map((l) => l.slice(3));
-  } catch {
-    return [];
-  }
-}
+export { protectedEdits };
 
 export function render(a) {
   const out = [];

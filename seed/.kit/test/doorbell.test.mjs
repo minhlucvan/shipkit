@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 
 let tmp;
 const put = (p, s) => {
@@ -20,16 +23,16 @@ before(() => {
 
 test('one new release item: "Ready to try: <title>. The judge played it first." and its click opens that tile', async () => {
   const bell = await import('../lib/doorbell.mjs');
-  const r = item('R-20261220-01', 'release', 'Split a bill', { bet: 'B-20261220-01' });
+  const r = item('R-19991231-01', 'release', 'Split a bill', { bet: 'B-20261220-01' });
   const got = bell.ring({ items: [r], rung: [] });
   assert.equal(got.say, 'Ready to try: Split a bill. The judge played it first.');
-  assert.equal(got.land, '#R-20261220-01');
-  assert.deepEqual(got.keys, ['R-20261220-01']);
+  assert.equal(got.land, '#R-19991231-01');
+  assert.deepEqual(got.keys, ['R-19991231-01']);
   const lines = bell.bell({ items: [r], dir: '.kit/state/portal' });
   assert.equal(lines[0], got.say);
-  const door = path.join(tmp, '.kit/state/portal/bell-R-20261220-01.html');
-  assert.equal(lines[1], `open ${door}  (lands on #R-20261220-01)`);
-  assert.match(fs.readFileSync(door, 'utf8'), /url=index\.html#R-20261220-01"/);
+  const door = path.join(tmp, '.kit/state/portal/bell-R-19991231-01.html');
+  assert.equal(lines[1], `open ${door}  (lands on #R-19991231-01)`);
+  assert.match(fs.readFileSync(door, 'utf8'), /url=index\.html#R-19991231-01"/);
   assert.deepEqual(bell.bell({ items: [r], dir: '.kit/state/portal' }), [], 'never twice for the same thing');
 });
 
@@ -92,6 +95,131 @@ test('a bet held back by the judge, and nothing new in the outbox: no notificati
   assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal' }), []);
 });
 
+test('two filings, then a loop log: one ring naming 2; the filings alone ring nothing', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const outbox = await import('../lib/outbox.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  const a = outbox.add('Name of the app', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  assert.deepEqual(packs.refresh(), [], 'a filing waits for the cycle to end');
+  const b = outbox.add('Pay for a domain', { kind: 'external', detail: 'd' });
+  assert.deepEqual(packs.refresh(), []);
+  ledger.logCycle({ note: 'filed two' });
+  const told = packs.refresh();
+  assert.equal(told[0], '2 things wait for you: 2 to decide.');
+  assert.match(told[1], /bell-turn\.html  \(lands on #turn\)$/);
+  assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/bell-turn.html'), 'utf8'), /Open the portal/);
+  const state = JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8'));
+  assert.deepEqual(state.rung.slice(-2), [a.id, b.id]);
+  assert.match(state.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, 'the time of the last ring');
+  assert.deepEqual(packs.refresh(), [], 'one cycle end rings once');
+  outbox.withdraw(a.id);
+  outbox.withdraw(b.id);
+});
+
+test('a loop log with nothing filed rings nothing', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  ledger.logCycle({ note: 'a quiet cycle' });
+  assert.deepEqual(packs.refresh(), []);
+});
+
+test('no timer and no background process: the bell rings in its caller, or not at all', async () => {
+  for (const f of ['doorbell.mjs', 'packs.mjs']) {
+    assert.doesNotMatch(fs.readFileSync(new URL(`../lib/${f}`, import.meta.url), 'utf8'), /\bspawn\b|setTimeout|detached|batchSeconds/, f);
+  }
+  const bell = await import('../lib/doorbell.mjs');
+  for (const gone of ['arm', 'waiter', 'later']) assert.equal(bell[gone], undefined, gone);
+  assert.doesNotMatch(fs.readFileSync(new URL('../lib/run.mjs', import.meta.url), 'utf8'), /console\./, 'run.mjs returns the lines; the command prints them');
+});
+
+test('an old notified.json, a plain list of ids, still reads', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  put('.kit/state/notified.json', JSON.stringify(['R-OLD']));
+  assert.deepEqual(bell.bell({ items: [item('R-OLD', 'release', 'Told before the doorbell')], dir: '.kit/state/portal' }), []);
+  assert.equal(bell.bell({ items: [item('R-OLD', 'release', 'Told before'), item('R-NEW', 'release', 'Split a bill')], dir: '.kit/state/portal' })[0], 'Ready to try: Split a bill. The judge played it first.');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8')).rung, ['R-OLD', 'R-NEW']);
+});
+
+test('a protected-file stop rings at once, once per file, and the portal draws its banner', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: tmp, stdio: 'ignore' });
+  put('product/vision.md', '# Vision\n');
+  git('init', '-q');
+  git('add', 'team/config.json', 'product/vision.md');
+  git('commit', '-q', '-m', 'owner');
+  try {
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 5 }, edited: true }));
+    const lines = packs.notify();
+    assert.equal(lines[0], 'The team stopped: team/config.json has an uncommitted edit. It starts again when you commit or revert it.');
+    assert.match(lines[1], /bell-banner\.html  \(lands on #banner\)$/);
+    assert.match(fs.readFileSync(packs.portal(), 'utf8'), /<div class="card stop" id="banner"><b>The team has stopped:<\/b> team\/config\.json has an uncommitted edit\. It starts again when you commit or revert it\.<\/div>/);
+    assert.deepEqual(packs.notify(), [], 'once');
+    put('product/vision.md', '# Vision, edited\n');
+    assert.equal(packs.notify()[0], 'The team stopped: product/vision.md has an uncommitted edit. It starts again when you commit or revert it.', 'a second file the same day rings');
+  } finally {
+    fs.rmSync(path.join(tmp, '.git'), { recursive: true, force: true });
+  }
+  assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /id="banner"/, 'no stop, no banner');
+});
+
+// Notifications on: lift the test switches for one call.
+const loud = (fn) => {
+  const saved = { NODE_TEST_CONTEXT: process.env.NODE_TEST_CONTEXT, KIT_NO_NOTIFY: process.env.KIT_NO_NOTIFY };
+  delete process.env.NODE_TEST_CONTEXT;
+  delete process.env.KIT_NO_NOTIFY;
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
+  }
+};
+
+test('with notifications on, the ring goes to the desktop notifier: the spoken line and the door in full', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  const shown = [];
+  const lines = loud(() => bell.bell({ items: [item('R-ON', 'preview', 'The portal')], dir: '.kit/state/portal', show: (s) => shown.push(s) }));
+  assert.equal(lines[0], 'Screens to look at before they are built: The portal. Yes, or what to change.');
+  assert.deepEqual(shown, [bell.script({ say: lines[0], title: path.basename(tmp), door: path.join(tmp, '.kit/state/portal/bell-R-ON.html') })]);
+});
+
+test('on Linux no desktop notification shows: the lines still come back for the caller to print', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'linux' });
+  try {
+    assert.equal(bell.desktopShow('display notification "x"'), false, 'no osascript off macOS');
+    const lines = loud(() => bell.bell({ items: [item('R-LX', 'release', 'Split a bill')], dir: '.kit/state/portal' }));
+    assert.equal(lines[0], 'Ready to try: Split a bill. The judge played it first.');
+    assert.match(lines[1], /bell-R-LX\.html  \(lands on #R-LX\)$/);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
+});
+
+test('kit loop log prints "told the owner" after a ring, the line the lead passes to the phone', async () => {
+  const outbox = await import('../lib/outbox.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const r = outbox.add('Pick a font', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  const out = execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'filed one'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  assert.ok(out.includes(`told the owner (desktop): Your call: Pick a font. The team recommends: a. | open ${path.join(tmp, `.kit/state/portal/bell-${r.id}.html`)}  (lands on #${r.id})`), out);
+  outbox.withdraw(r.id);
+});
+
+test('the portal has every anchor a door links to, and says "portal", not "showroom"', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const outbox = await import('../lib/outbox.mjs');
+  const r = outbox.add('Pick a colour', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  const html = fs.readFileSync(packs.portal(), 'utf8');
+  assert.match(html, /<h2 id="turn">Waiting for you \(1\)<\/h2>/);
+  assert.match(html, new RegExp(`<div class="card ask" id="${r.id}">`));
+  assert.doesNotMatch(html, /id="banner"/, 'no banner while the team runs');
+  for (const f of fs.readdirSync(path.join(tmp, '.kit/state/portal')).filter((x) => x.startsWith('bell-'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal', f), 'utf8'), /showroom/i, f);
+  }
+  outbox.withdraw(r.id);
+});
+
 test('the loop stopped on the daily budget: "The team stopped: daily budget spent ..." and its click lands on the banner', async () => {
   const bell = await import('../lib/doorbell.mjs');
   const ledger = await import('../lib/ledger.mjs');
@@ -117,4 +245,53 @@ test('the owner raises the cap and the team stops again the same day: it rings a
   assert.match(lines[0], /^The team stopped: daily budget spent: \$10\.00 of \$10\.00\./);
   assert.match(lines[1], /bell-banner\.html  \(lands on #banner\)$/);
   assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal' }), [], 'one ring per stop');
+});
+
+test('a budget stop in kit run rings by itself, once, and the portal shows the banner', async () => {
+  const run = await import('../lib/run.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 15 } }));
+  ledger.logCost({ usd: 5, stage: 'loop' });
+  const r = await run.run();
+  assert.equal(r.ran, false);
+  assert.match(r.told[0], /^The team stopped: daily budget spent: \$15\.00 of \$15\.00\./);
+  const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  assert.match(html, /<div class="card stop" id="banner"><b>The team has stopped:<\/b> daily budget spent: \$15\.00 of \$15\.00\. It starts again tomorrow, or raise today's cap in team\/config\.json\.<\/div>/);
+  assert.deepEqual((await run.run()).told, [], 'once');
+});
+
+test('under kit run, a cycle whose own loop log rang does not ring again at its end; one that did not log rings there', async () => {
+  const run = await import('../lib/run.mjs');
+  const agent = (file, body) => {
+    put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8' }));\n${body}\n`);
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 100 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
+  };
+  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two');");
+  const r = await run.run();
+  assert.ok(r.ok, r.result);
+  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide\./);
+  assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
+  agent('.fake/silent.mjs', "kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
+  const s = await run.run();
+  assert.equal(s.told[0], 'Your call: Pick a logo. The team recommends: b.');
+});
+
+test('kit run stopping on the budget prints "told the owner (desktop): ..." once, the only place a headless stop shows', async () => {
+  const { execFileSync } = await import('node:child_process');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1 } }));
+  const kitRun = () => execFileSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const out = kitRun();
+  assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
+  assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$1\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
+  assert.doesNotMatch(kitRun(), /told the owner/, 'the same stop is not told twice');
+});
+
+test('kit run --cycles 2 with the day spent prints "told the owner" once for the stop', async () => {
+  const { execFileSync } = await import('node:child_process');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 2 } }));
+  const kitRun = () => execFileSync(process.execPath, [CLI, 'run', '--cycles', '2'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const out = kitRun();
+  assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
+  assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$2\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
+  assert.doesNotMatch(kitRun(), /told the owner/, 'the same stop is not told twice');
 });

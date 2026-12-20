@@ -120,7 +120,7 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   for (let i = 0; i < cycles; i++) {
     const top = build().rows[0];
     if (!top || ['quiet', 'waiting', 'vision', 'budget', 'protected'].includes(top.kind)) {
-      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}` });
+      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}`, ...(top?.p === 0 && ['budget', 'protected'].includes(top.kind) ? { told: await told() } : {}) });
       break;
     }
     const r = await run({ budget });
@@ -136,15 +136,28 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   return out;
 }
 
+/** A cycle ended or the loop stopped: rebuild the portal and ring the doorbell for what is new (a stop rings once).
+ * Returns the lines said, for the command to print. */
+async function told() {
+  try {
+    const packs = await import('./packs.mjs');
+    packs.portal();
+    return packs.notify();
+  } catch {
+    return [];
+  }
+}
+
 /** One unattended cycle. */
 export async function run({ dryRun = false, budget } = {}) {
   const c = config();
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
-  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}` };
+  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, told: await told() };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
-  return { ran: true, ...(await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } })) };
+  const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  return { ran: true, ...r, told: await told() };
 }
 
 /** Bill a cycle to the bet it worked on, when its log names exactly one; otherwise to the loop itself. */

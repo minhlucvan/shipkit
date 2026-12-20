@@ -498,6 +498,7 @@ async function main() {
           budget: num(f.budget),
           onCycle: (r, i) => console.log(`cycle ${i} ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)}\n${(r.result || '').trim().split('\n').slice(-6).join('\n')}\n`),
         });
+        for (const r of rs) if (r.told?.length) console.log(`told the owner (desktop): ${r.told.join(' | ')}`);
         const last = rs.at(-1);
         if (last && !last.ran) console.log(`stopped: ${last.reason}`);
         console.log(`${rs.filter((r) => r.ran).length} cycles, ${usd(rs.reduce((s, r) => s + (r.usd || 0), 0))}. /ask brief me, or ./kit brief`);
@@ -505,6 +506,7 @@ async function main() {
         return;
       }
       const r = await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) });
+      if (r.told?.length) console.log(`told the owner (desktop): ${r.told.join(' | ')}`);
       if (!r.ran) return console.log(r.cmd ? `${r.reason}: ${r.cmd} ${r.args.map((a) => JSON.stringify(a)).join(' ')}` : r.reason);
       console.log(`cycle ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)} (written to team/ledger/cost.jsonl)`);
       if (r.result) console.log(r.result);
