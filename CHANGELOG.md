@@ -2,6 +2,28 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.0 (2026-12-20)
+
+- **A doorbell.** One desktop notification when something waits for you, worded for what it wants: "Ready to
+  try: <title>. The judge played it first.", "Screens to look at before they are built: <title>.", "Your call:
+  <question>. The team recommends: <answer>." Several at once come as one ("3 things wait for you: 2 to look at,
+  1 to decide"), nothing rings twice, and a day's budget stop rings once per cap. A notification cannot carry a
+  link on macOS, so each one names a small page that opens your portal at that thing. Nothing rings for work that
+  needs nothing from you.
+- **Cheap models are priced right.** A run on a model other than Claude (DeepSeek, for example) is billed from its
+  tokens at the prices in your config, not at Claude's prices (it was 44 times too high). A model with no price is
+  logged at the reported figure with a note saying so, never at $0. `team/config.json` "prices" sets your own;
+  the defaults include DeepSeek's.
+- **Spend is no longer booked to the wrong piece of work.** With several pieces of work in progress, a session's
+  spend goes to no single one and says "several bets in progress: not split", instead of all of it landing on
+  whichever came first. A session's spend is no longer counted twice when its note was longer than usual.
+- **Fixed: a new repo could stop the loop for good.** `./kit repo new` left the protected `team/repos.json`
+  uncommitted; a cycle cut off right after it stopped every later cycle until a person committed it. The kit now
+  commits exactly the registration it writes, at once, and refuses if `team/repos.json` already has someone's
+  uncommitted edit.
+- From `--update`: nothing to do. To price a model of your own, add it to `team/config.json` "prices" as
+  `[input, output, cache read, cache write]` dollars per million tokens.
+
 ## 2.8.0 (2026-12-20)
 
 - **Answer in your own words, with no request numbers.** "go with A", "it's good", "no: the tiles are too small".
