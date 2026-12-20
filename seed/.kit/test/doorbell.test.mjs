@@ -92,6 +92,45 @@ test('a bet held back by the judge, and nothing new in the outbox: no notificati
   assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal' }), []);
 });
 
+test('filings back to back ring once, naming the count; a single filing still rings', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  const two = [item('R-20', 'direction', 'Name of the app', { recommend: 'Tally' }), item('R-21', 'external', 'Pay for a domain')];
+  const first = bell.arm();
+  const second = bell.arm();
+  assert.deepEqual(bell.bell({ items: two, dir: '.kit/state/portal', token: first }), [], 'a later filing re-armed the bell');
+  const lines = bell.bell({ items: two, dir: '.kit/state/portal', token: second });
+  assert.equal(lines[0], '2 things wait for you: 2 to decide.');
+  assert.match(lines[1], /bell-turn\.html  \(lands on #turn\)$/);
+  const one = bell.arm();
+  assert.equal(bell.bell({ items: [...two, item('R-22', 'release', 'Split a bill')], dir: '.kit/state/portal', token: one })[0], 'Ready to try: Split a bill. The judge played it first.');
+});
+
+test('the waiter rings after the wait, in its own process, when it is still the last one armed', async () => {
+  const bell = await import('../lib/doorbell.mjs');
+  const outbox = await import('../lib/outbox.mjs');
+  const r = outbox.add('Pick a name', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  const [cmd, args] = bell.waiter(bell.arm(), 10);
+  const { execFileSync } = await import('node:child_process');
+  execFileSync(cmd, args, { env: { ...process.env, KIT_ROOT: tmp } });
+  assert.ok(JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8')).includes(r.id));
+  assert.match(fs.readFileSync(path.join(tmp, `.kit/state/portal/bell-${r.id}.html`), 'utf8'), /Open the portal/);
+  outbox.withdraw(r.id);
+});
+
+test('the portal has every anchor a door links to, and says "portal", not "showroom"', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const outbox = await import('../lib/outbox.mjs');
+  const r = outbox.add('Pick a colour', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  const html = fs.readFileSync(packs.portal(), 'utf8');
+  assert.match(html, /<h2 id="turn">Waiting for you \(1\)<\/h2>/);
+  assert.match(html, new RegExp(`<div class="card ask" id="${r.id}">`));
+  assert.doesNotMatch(html, /id="banner"/, 'no banner while the team runs');
+  for (const f of fs.readdirSync(path.join(tmp, '.kit/state/portal')).filter((x) => x.startsWith('bell-'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal', f), 'utf8'), /showroom/i, f);
+  }
+  outbox.withdraw(r.id);
+});
+
 test('the loop stopped on the daily budget: "The team stopped: daily budget spent ..." and its click lands on the banner', async () => {
   const bell = await import('../lib/doorbell.mjs');
   const ledger = await import('../lib/ledger.mjs');
@@ -117,4 +156,17 @@ test('the owner raises the cap and the team stops again the same day: it rings a
   assert.match(lines[0], /^The team stopped: daily budget spent: \$10\.00 of \$10\.00\./);
   assert.match(lines[1], /bell-banner\.html  \(lands on #banner\)$/);
   assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal' }), [], 'one ring per stop');
+});
+
+test('a budget stop in kit run rings by itself, once, and the portal shows the banner', async () => {
+  const run = await import('../lib/run.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 15 } }));
+  ledger.logCost({ usd: 5, stage: 'loop' });
+  const r = await run.run();
+  assert.equal(r.ran, false);
+  assert.match(r.told[0], /^The team stopped: daily budget spent: \$15\.00 of \$15\.00\./);
+  const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  assert.match(html, /<div class="card stop" id="banner"><b>The team has stopped:<\/b> daily budget spent: \$15\.00 of \$15\.00\. It starts again tomorrow, or raise today's cap in team\/config\.json\.<\/div>/);
+  assert.deepEqual((await run.run()).told, [], 'once');
 });
