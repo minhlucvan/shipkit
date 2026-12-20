@@ -603,7 +603,7 @@ test('at #turn the items marked new come first', async () => {
 // Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
 // each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row; or with
 // `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
-async function newProject({ bet = false, overCap = !bet } = {}) {
+async function newProject({ bet = false, overCap = !bet, interview = false } = {}) {
   const { execFileSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-stuck-'));
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
@@ -611,6 +611,10 @@ async function newProject({ bet = false, overCap = !bet } = {}) {
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
   fs.writeFileSync(path.join(dir, 'CLAUDE.md'), overCap ? 'a\nb\nc\nd\ne\nf\ng\nh\n' : 'ok\n');
   const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  if (interview) {
+    fs.mkdirSync(path.join(dir, 'product'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'product/brief.md'), '# Brief\n');
+  }
   if (bet) {
     fs.mkdirSync(path.join(dir, 'product'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'product/vision.md'), '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
@@ -798,6 +802,21 @@ test('kit run --help prints the usage and exits 0, with no cycle', async () => {
   assert.match(r.stdout, /^usage: \.\/kit run \[--cycles N\] \[--dry-run\] \[--budget USD\]/m);
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
   assert.ok(!fs.existsSync(path.join(dir, 'team/ledger/cost.jsonl')));
+});
+
+// I-20261220-68: before the owner's interview there is nothing a paid cycle can do.
+test('kit run with only the interview on make\'s agenda: no cycle, says the team waits for /ask kickoff, books nothing, exit non-zero', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject({ overCap: false, interview: true });
+  assert.match(kit('agenda', '--loop', 'make'), /^P1 kickoff +kickoff: waiting for the owner's interview$/m);
+  for (const args of [[], ['--cycles', '4'], ['--dry-run']]) {
+    const r = spawnSync(process.execPath, [CLI, 'run', ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+    const out = r.stdout + r.stderr;
+    assert.match(out, /^stopped: the team waits for your interview: run \/ask kickoff in Claude Code in this folder\. No cycle started, nothing booked\.$/m, `${args.join(' ')}: ${out}`);
+    assert.notEqual(r.status, 0, `${args.join(' ')}: ${out}`);
+    assert.ok(!fs.existsSync(path.join(dir, 'ran')), `${args.join(' ')}: no cycle started`);
+    assert.ok(!fs.existsSync(path.join(dir, 'team/ledger/cost.jsonl')), `${args.join(' ')}: nothing booked`);
+  }
 });
 
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
