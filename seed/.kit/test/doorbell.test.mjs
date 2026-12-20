@@ -59,10 +59,12 @@ test('two new items and one the owner was already told about: "2 things wait for
   const old = item('R-1', 'release', 'The old delivery');
   const fresh = [item('R-2', 'preview', 'The showroom'), item('R-3', 'spend', 'A bigger build', { recommend: 'go' })];
   const got = bell.ring({ items: [old, ...fresh], rung: ['R-1'] });
-  assert.equal(got.say, '2 things wait for you: 1 to look at, 1 to decide.');
+  assert.equal(got.say, '2 things wait for you: 1 to look at (The showroom), 1 to decide (A bigger build).');
   assert.ok(!got.say.includes('The old delivery'));
   assert.equal(got.land, '#turn');
   assert.deepEqual(got.keys, ['R-2', 'R-3']);
+  const long = bell.ring({ items: [item('R-11', 'spend', 'A title much longer than anyone reads on a phone lock screen'), item('R-12', 'spend', 'Short')], rung: [] });
+  assert.equal(long.say, '2 things wait for you: 2 to decide (A title much longer than anyone reads…, Short).', 'titles trimmed to 40');
 });
 
 test('every outbox kind has its line from the design table; only true decisions say "Your call"', async () => {
@@ -84,7 +86,7 @@ test('every outbox kind has its line from the design table; only true decisions 
   for (const [k, [args, said]] of Object.entries(lines)) assert.equal(one(k, ...args), said, k);
   assert.equal(one('legacy', 'An old request'), 'Waiting for you: An old request.', 'an unknown kind never claims a decision');
   const several = ring({ items: [item('R-8', 'concepts', 'c', { recommend: 'a' }), item('R-9', 'kickoff', 'k'), item('R-10', 'spend', 's')], rung: [] });
-  assert.equal(several.say, '3 things wait for you: 2 to look at, 1 to decide.');
+  assert.equal(several.say, '3 things wait for you: 2 to look at (c, k), 1 to decide (s).');
 });
 
 test('a bet held back by the judge, and nothing new in the outbox: no notification', async () => {
@@ -105,15 +107,22 @@ test('two filings, then a loop log: one ring naming 2; the filings alone ring no
   assert.deepEqual(packs.refresh(), []);
   ledger.logCycle({ note: 'filed two' });
   const told = packs.refresh();
-  assert.equal(told[0], '2 things wait for you: 2 to decide.');
+  assert.equal(told[0], '2 things wait for you: 2 to decide (Name of the app, Pay for a domain).');
   assert.match(told[1], /bell-turn\.html  \(lands on #turn\)$/);
   assert.match(fs.readFileSync(path.join(tmp, '.kit/state/portal/bell-turn.html'), 'utf8'), /Open the portal/);
   const state = JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8'));
   assert.deepEqual(state.rung.slice(-2), [a.id, b.id]);
   assert.match(state.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, 'the time of the last ring');
+  const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  for (const r of [a, b]) assert.match(html, new RegExp(`<div class="card ask new" id="${r.id}"><span class="pill new">new</span> `), 'what the bell named is marked at #turn');
   assert.deepEqual(packs.refresh(), [], 'one cycle end rings once');
-  outbox.withdraw(a.id);
-  outbox.withdraw(b.id);
+  const c = outbox.add('Pick a colour', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  ledger.logCycle({ note: 'filed one' });
+  packs.refresh();
+  const after = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  assert.match(after, new RegExp(`<div class="card ask new" id="${c.id}">`));
+  assert.match(after, new RegExp(`<div class="card ask" id="${a.id}">`), 'the older ones are no longer new');
+  for (const r of [a, b, c]) outbox.withdraw(r.id);
 });
 
 test('a loop log with nothing filed rings nothing', async () => {
@@ -256,8 +265,54 @@ test('a budget stop in kit run rings by itself, once, and the portal shows the b
   assert.equal(r.ran, false);
   assert.match(r.told[0], /^The team stopped: daily budget spent: \$15\.00 of \$15\.00\./);
   const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
-  assert.match(html, /<div class="card stop" id="banner"><b>The team has stopped:<\/b> daily budget spent: \$15\.00 of \$15\.00\. It starts again tomorrow, or raise today's cap in team\/config\.json\.<\/div>/);
+  assert.match(html, /<div class="card stop" id="banner"><b>The team has stopped:<\/b> daily budget spent: \$15\.00 of \$15\.00\. It starts again tomorrow, or raise today's cap \(now \$15\.00\) and the team goes on today\.<\/div>/);
+  assert.doesNotMatch(html, /config\.json/, 'never send the owner to edit a file');
+  assert.doesNotMatch(html, /the team is working/, 'a stopped team is not working');
+  assert.match(html, /<p class="mute">Nothing waits for you\.<\/p>/);
+  assert.match(html, /\.stop\{[^}]*background:light-dark\(#fdecea,#2a1214\)[^}]*color:light-dark\(#5c1010,#ffd9d6\)/, 'dark text on pale pink, pale text on dark red: readable in both schemes');
   assert.deepEqual((await run.run()).told, [], 'once');
+});
+
+test('kit run --dry-run never rings', async () => {
+  const run = await import('../lib/run.mjs');
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 3 } }));
+  const before = fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8');
+  const r = await run.run({ dryRun: true });
+  assert.match(r.reason, /daily budget spent/);
+  assert.equal(r.told, undefined);
+  assert.equal(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8'), before, 'nothing rung, nothing remembered');
+  assert.match((await run.run()).told[0], /^The team stopped: daily budget spent: \$\d+\.\d\d of \$3\.00\./, 'the same stop rings on a real run');
+});
+
+test('a run that fails stops the loop: it rings once, shows at #banner with what to do, and the brief says stopped', async () => {
+  const run = await import('../lib/run.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const agent = (body, exit) => {
+    put('.fake/provider.mjs', `process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/provider.mjs')] } }));
+  };
+  agent('API Error: 402 Insufficient Balance\n', 1);
+  const r = await run.run();
+  assert.equal(r.ok, false);
+  const said = 'The team stopped: the last run failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start the team again.';
+  assert.equal(r.told[0], said);
+  assert.match(r.told[1], /\(lands on #banner\)$/);
+  const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  assert.ok(html.includes('<div class="card stop" id="banner"><b>The team has stopped:</b> the last run failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start the team again.</div>'), html);
+  const text = brief.render(brief.build());
+  assert.match(text, /Loop is stopped: the last run failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start the team again\./);
+  assert.doesNotMatch(text, /Loop is on/);
+  assert.deepEqual((await run.run()).told, [], 'the same failure rings once');
+  agent('done\n', 0);
+  assert.ok((await run.run()).ok);
+  assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works clears the stop');
+});
+
+test('kit scorecard prints its lessons in words', async () => {
+  const brief = await import('../lib/brief.mjs');
+  const text = brief.renderScorecard(brief.scorecard());
+  assert.match(text, /^lessons {12}0 open, 0 absorbed$/m);
+  assert.doesNotMatch(text, /object Object/);
 });
 
 test('under kit run, a cycle whose own loop log rang does not ring again at its end; one that did not log rings there', async () => {
@@ -269,7 +324,7 @@ test('under kit run, a cycle whose own loop log rang does not ring again at its 
   agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two');");
   const r = await run.run();
   assert.ok(r.ok, r.result);
-  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide\./);
+  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
   assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
   agent('.fake/silent.mjs', "kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
   const s = await run.run();

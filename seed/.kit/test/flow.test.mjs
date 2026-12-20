@@ -90,6 +90,14 @@ test('a bet moves only when its gate passes, and the owner sees only the deliver
 
   // Delivery: the owner rejects, their words send it back, the next delivery is accepted.
   assert.throws(() => bets.advance(b.id), /deliver it/);
+  // A release reaches the owner only through deliver's gate: never for a missing bet, or one without the judge's pass.
+  assert.throws(() => outbox.add('Delivered: Ghost', { kind: 'release', bet: 'B-20990101-99', detail: 'try it' }), /no bet B-20990101-99[\s\S]*\.\/kit deliver/);
+  const raw = bets.create('Unjudged', { problem: 'p' });
+  assert.throws(() => outbox.add('Delivered: Unjudged', { kind: 'release', bet: raw.id, detail: 'try it' }), /is idea: only a judged bet is delivered/);
+  fs.appendFileSync(path.join(tmp, 'team/bets/bets.jsonl'), `${JSON.stringify({ id: raw.id, stage: 'judged' })}\n`);
+  assert.throws(() => outbox.add('Delivered: Unjudged', { kind: 'release', bet: raw.id, detail: 'try it' }), /no product pass from the judge/);
+  assert.throws(() => judge.deliver(raw.id), /no product pass from the judge/, 'kit deliver asks the same question');
+  fs.appendFileSync(path.join(tmp, 'team/bets/bets.jsonl'), `${JSON.stringify({ id: raw.id, stage: 'dropped' })}\n`);
   const d1 = judge.deliver(b.id);
   assert.equal(outbox.openItems().length, 1);
   said(`${d1.id} no: the button is hidden on mobile`);

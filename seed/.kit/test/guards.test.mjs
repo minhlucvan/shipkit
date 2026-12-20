@@ -57,15 +57,16 @@ test('the floor sees renamed and new untracked tests', async () => {
   fs.rmSync(path.join(tmp, 'repos/app/app/core/new.test.mjs'));
 });
 
-test('cost rows cannot be negative; one open release per bet', async () => {
+test('cost rows cannot be negative; one open request per bet', async () => {
   const ledger = await lib('ledger');
   assert.throws(() => ledger.logCost({ usd: -100 }), /zero or more/);
   const outbox = await lib('outbox');
   const bets = await lib('bets');
   const a = bets.create('Same', { problem: 'p' });
   const b = bets.create('Same', { problem: 'p' });
-  const ra = outbox.add('Delivered: Same', { kind: 'release', bet: a.id, detail: 'try it' });
-  const rb = outbox.add('Delivered: Same', { kind: 'release', bet: b.id, detail: 'try it' });
+  // a preview, not a release: a release now needs the judge's pass (flow.test covers that gate)
+  const ra = outbox.add('Screens: Same', { kind: 'preview', bet: a.id, detail: 'look at it' });
+  const rb = outbox.add('Screens: Same', { kind: 'preview', bet: b.id, detail: 'look at it' });
   assert.notEqual(ra.id, rb.id);
 });
 
