@@ -12,24 +12,13 @@ import * as ledger from './ledger.mjs';
 import { config, file, readLog, root } from './store.mjs';
 
 export const NOTE = 'open session (Claude Code transcript)';
+export const SEVERAL = 'several bets in progress: not split';
 const STATE = () => file('.kit', 'state', 'sessions.json');
 
 export function transcriptsDir() {
   if (process.env.KIT_TRANSCRIPTS) return process.env.KIT_TRANSCRIPTS;
   const base = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   return path.join(base, 'projects', root().replace(/[^A-Za-z0-9]/g, '-'));
-}
-
-/** The price of one model's usage, from "prices": [input, output, cache read] per million tokens. */
-export function price(model, u, prices = config().prices || {}) {
-  const key = Object.keys(prices).sort((a, b) => b.length - a.length).find((k) => String(model).startsWith(k));
-  if (!key) return null;
-  const [pin, pout, pread] = prices[key];
-  const c = u.cache_creation || {};
-  const w1h = c.ephemeral_1h_input_tokens ?? 0;
-  const w5m = c.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens || 0) - w1h);
-  const usd = ((u.input_tokens || 0) * pin + (u.output_tokens || 0) * pout + (u.cache_read_input_tokens || 0) * pread + w5m * pin * 1.25 + w1h * pin * 2) / 1e6;
-  return u.speed === 'fast' ? usd * 2 : usd;
 }
 
 /** One transcript's cost: the last usage of each message (streamed parts repeat it), priced. */
@@ -47,7 +36,7 @@ export function costOf(text, prices) {
   const unpriced = new Set();
   const models = {};
   for (const m of last.values()) {
-    const p = price(m.model, m.usage, prices);
+    const p = ledger.price(m.model, m.usage, prices);
     if (p == null) {
       if (m.model && m.model !== '<synthetic>') unpriced.add(m.model);
       continue;
@@ -69,7 +58,10 @@ function files(dir, id) {
 const STAGE_OF = { idea: 'research', researched: 'design', designed: 'build', building: 'build', reviewed: 'review', judged: 'test' };
 function attribute(role) {
   if (!role) return { stage: 'loop' };
-  const b = bets.all().find((x) => bets.IN_PROGRESS.includes(x.stage));
+  const going = bets.all().filter((x) => bets.IN_PROGRESS.includes(x.stage));
+  // with several bets in progress a turn's bet is unknown: book it to none rather than guess
+  if (role !== 'lead' && going.length > 1) return { stage: 'loop', role, note: SEVERAL };
+  const b = going[0];
   if (role === 'lead' || !b) return { stage: 'loop', role };
   return { stage: role === 'play' ? 'test' : STAGE_OF[b.stage] || 'build', bet: b.id, role };
 }
@@ -86,7 +78,7 @@ export function sync() {
   } catch {}
   const prices = config().prices || {};
   const logged = {};
-  for (const r of ledger.costRows()) if (r.note === NOTE && r.session) logged[r.session] = (logged[r.session] || 0) + (r.usd || 0);
+  for (const r of ledger.costRows()) if (String(r.note || '').startsWith(NOTE) && r.session) logged[r.session] = (logged[r.session] || 0) + (r.usd || 0);
   let roles = {};
   try {
     roles = JSON.parse(fs.readFileSync(file('.kit', 'state', 'roles.json'), 'utf8'));
@@ -111,7 +103,8 @@ export function sync() {
     if (delta < 0.005) continue;
     const model = Object.entries(models).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
     const note = unpriced.size ? `${NOTE}; not priced: ${[...unpriced].join(', ')} (add to team/config.json "prices")` : NOTE;
-    rows.push(ledger.logCost({ usd: Number(delta.toFixed(4)), ...attribute(roles[id]), model, session: id, note }));
+    const who = attribute(roles[id]);
+    rows.push(ledger.logCost({ usd: Number(delta.toFixed(4)), ...who, model, session: id, note: [note, who.note].filter(Boolean).join('; ') }));
     if (unpriced.size) console.error(`kit: ${note}`);
   }
   fs.mkdirSync(path.dirname(STATE()), { recursive: true });

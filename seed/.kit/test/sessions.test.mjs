@@ -50,4 +50,5 @@ test('with several bets in progress, session spend goes to no bet, stage loop, a
   assert.equal(row.bet || '', '');
   assert.equal(row.stage, 'loop');
   assert.match(row.note, /several bets in progress: not split/);
+  assert.deepEqual(sessions.sync(), [], 'the noted row still counts as logged: nothing booked twice');
 });
