@@ -90,7 +90,7 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   for (let i = 0; i < cycles; i++) {
     const top = build().rows[0];
     if (!top || ['quiet', 'waiting', 'vision', 'budget', 'protected'].includes(top.kind)) {
-      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}`, ...(top?.kind === 'budget' ? { told: await stopped() } : {}) });
+      out.push({ ran: false, reason: `nothing for the team: ${top ? top.what : 'empty agenda'}`, ...(top?.p === 0 && ['budget', 'protected'].includes(top.kind) ? { told: await told(top.kind === 'protected' ? PROTECTED(top) : undefined) } : {}) });
       break;
     }
     const r = await run({ budget });
@@ -106,26 +106,31 @@ export async function runMany({ cycles = 1, budget, onCycle = () => {} } = {}) {
   return out;
 }
 
-/** The loop stopped on the budget: the portal shows the banner and the doorbell rings now, once per stop. */
-async function stopped() {
+/** A cycle ended or the loop stopped: rebuild the portal, ring the doorbell for what is new (a stop rings once) and
+ * print what it said, as `kit loop log` does, so the lead sees it where no desktop notification shows. */
+async function told(stop) {
   try {
     const packs = await import('./packs.mjs');
     packs.portal();
-    return packs.notify();
+    const lines = packs.notify({ stop });
+    if (lines.length) console.log(`told the owner (desktop): ${lines.join(' | ')}`);
+    return lines;
   } catch {
     return [];
   }
 }
+const PROTECTED = (top) => ({ why: top.what, next: 'It starts again when you commit or revert it.', key: 'protected' });
 
 /** One unattended cycle. */
 export async function run({ dryRun = false, budget } = {}) {
   const c = config();
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
-  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, told: await stopped() };
+  if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, told: await told() };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
-  return { ran: true, ...(await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } })) };
+  const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  return { ran: true, ...r, told: await told() };
 }
 
 /** Bill a cycle to the bet it worked on, when its log names exactly one; otherwise to the loop itself. */

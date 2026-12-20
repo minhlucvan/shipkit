@@ -151,16 +151,15 @@ ${graded.map((o) => `<p>${esc(o.bet)} ${o.hit ? 'hit' : '<span class="low">misse
 }
 
 // ---------------------------------------------------------------- telling the owner
-/** Ring the doorbell (doorbell.mjs) for what is new in the outbox; returns the lines said. With a token, it rings
- * only if no later filing re-armed the bell. */
-export const notify = ({ desktop = true, token } = {}) => doorbell.bell({ items: outbox.openItems(), desktop, dir: DIR, token });
+/** Ring the doorbell (doorbell.mjs) for what is new in the outbox, and for `stop`; returns the lines said. */
+export const notify = ({ desktop = true, stop } = {}) => doorbell.bell({ items: outbox.openItems(), desktop, dir: DIR, stop });
 
-/** Keep the owner's view current: rebuild the portal and ring the doorbell once for a burst of filings (at once
- * when desktop notifications are off). Never fails the caller. */
+/** Keep the owner's view current: rebuild the portal, and at a cycle's end (a loop log since the bell last looked)
+ * ring once for what was filed in it. Returns the lines said. Never fails the caller. */
 export function refresh() {
   try {
     portal();
-    return doorbell.later() ? [] : notify();
+    return doorbell.cycleEnded() ? notify() : [];
   } catch {
     return [];
   }
