@@ -14,6 +14,13 @@ Each release names what a project gets from `node shipkit.mjs --update`. Newest 
 - **The stop banner reads well on a phone, in dark mode too**, and "the team is working" is hidden while stopped.
 - **A notification names what is new**, and new items carry a "new" mark in the portal. `kit run --dry-run` never
   rings. `kit scorecard` writes its lessons in words.
+- **The kit's own tests can no longer spend money or flake on the clock or a busy port.** Under the test runner,
+  starting the real model is refused unless a test asks for it by name; a test's "today" is pinned; each test
+  project's app gets a free port. Before this, a test crossing midnight could start a real paid run, and a test
+  project could land on a port another app on the machine already held (I-20).
+- **Known unknown:** one full test run of this release candidate failed once (100 of 101) at 08:50 local, and its
+  output was not kept. The port clash above fits it but was not proven to be it. 100 runs after the fixes are the
+  evidence this release ships on (team/judge/rc-1/README.md).
 - From `--update`: nothing to do.
 
 ## 2.9.2 (2026-12-20)
