@@ -403,18 +403,23 @@ test('kit scorecard prints its lessons in words', async () => {
 
 test('under kit run, a cycle whose own loop log rang does not ring again at its end; one that did not log rings there', async () => {
   const run = await import('../lib/run.mjs');
-  const agent = (file, body) => {
-    put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8', timeout: 120000 }));\n${body}\n`);
-    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 100 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
-  };
-  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two', '--done', 'research');");
-  const r = await run.run();
-  assert.ok(r.ok, r.result);
-  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
-  assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
-  agent('.fake/silent.mjs', "kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
-  const s = await run.run();
-  assert.equal(s.told[0], 'Your call: Pick a logo. The team recommends: b.');
+  // its own project, and cycles that do work (a commit): a cycle that only files and claims a stage is idle
+  // (I-20261220-93), and the shared folder's earlier idle ticks would make it stuck
+  const { dir } = await newProject({ bet: true, git: true });
+  const agent = (body) => fs.writeFileSync(path.join(dir, 'cycle.cjs'), `const kit = (...a) => process.stdout.write(require('child_process').execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8', timeout: 120000 }));\n${COMMITS_WORK}\n${body}\n`);
+  process.env.KIT_ROOT = dir;
+  try {
+    agent("kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two', '--done', 'research');");
+    const r = await run.run();
+    assert.ok(r.ok, r.result);
+    assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
+    assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
+    agent("kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
+    const s = await run.run();
+    assert.equal(s.told[0], 'Your call: Pick a logo. The team recommends: b.');
+  } finally {
+    process.env.KIT_ROOT = tmp;
+  }
 });
 
 test('kit run stopping on the budget prints "told the owner (desktop): ..." once, the only place a headless stop shows', async () => {
@@ -550,19 +555,22 @@ test('a driver at an absolute path that does not exist: "stopped: ... not-instal
 // I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
 test('a stop after a recovery rings again: fail, a run that works, fail', async () => {
   const run = await import('../lib/run.mjs');
-  // the run that works logs its cycle, as a working cycle does: one that logs nothing is a quiet tick (I-84)
-  const agent = (body, exit) => {
-    const log = exit ? '' : `import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [${JSON.stringify(CLI)}, 'loop', 'log', '--note', 'worked', '--done', 'build'], { timeout: 120000 });\n`;
-    put('.fake/again.mjs', `${log}process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
-    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/again.mjs')] } }));
-  };
-  agent('API Error: 402 Insufficient Balance\n', 1);
-  assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/);
-  assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
-  agent('done\n', 0);
-  assert.ok((await run.run({ retry: true })).ok, 'the owner retries (I-87): a run that works recovers');
-  agent('API Error: 402 Insufficient Balance\n', 1);
-  assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/, 'a new stop after a recovery rings again');
+  // its own project: the run that works does work (a commit), as a working cycle does; one that only claims a stage
+  // is idle (I-20261220-93), and the shared folder's earlier idle ticks would make it stuck
+  const { dir } = await newProject({ bet: true, git: true });
+  const agent = (ok) => fs.writeFileSync(path.join(dir, 'cycle.cjs'), ok ? COMMITS_WORK : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);\n");
+  process.env.KIT_ROOT = dir;
+  try {
+    agent(false);
+    assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node cycle\.cjs failed: API Error: 402/);
+    assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
+    agent(true);
+    assert.ok((await run.run({ retry: true })).ok, 'the owner retries (I-87): a run that works recovers');
+    agent(false);
+    assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node cycle\.cjs failed: API Error: 402/, 'a new stop after a recovery rings again');
+  } finally {
+    process.env.KIT_ROOT = tmp;
+  }
 });
 
 // I-20261220-47: the portal says what the owner must do first.
