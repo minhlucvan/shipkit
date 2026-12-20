@@ -78,7 +78,10 @@ export function build({ loop = '' } = {}) {
       if (changed && (b.stage === 'reviewed' || apps().length)) {
         reworked = true;
         const code = judge.latest(b.id, 'code');
-        if (code?.verdict === 'pass' && code.head && !judge.changedSince(code.head)) rows.push({ p: 2, kind: 'quality', judge: b.id, what: `${below}; reworked since that round: play it again`, why: 'the build changed since the failed round and the reviewer passed it: a round on it says whether the rework lifted it', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge run ${b.id} --kind product (a round on the reworked build)` });
+        const onThis = Boolean(code?.head) && !judge.changedSince(code.head); // the reviewer's verdict is on this build
+        // a code fail on this build: fix it first, never pay the reviewer again on the same build (review 6be3d5d33d966c99)
+        if (onThis && code.verdict === 'fail') rows.push({ p: 2, kind: 'quality', what: `${below}; reworked since that round: the reviewer failed the rework`, why: 'the reviewer read this build and failed it: a review of the same build says the same', cmd: `/build ${b.id}: fix what the reviewer listed (./kit judge list ${b.id}), commit, then ./kit judge run ${b.id} --kind code` });
+        else if (onThis && code.verdict === 'pass') rows.push({ p: 2, kind: 'quality', judge: b.id, what: `${below}; reworked since that round: play it again`, why: 'the build changed since the failed round and the reviewer passed it: a round on it says whether the rework lifted it', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge run ${b.id} --kind product (a round on the reworked build)` });
         else rows.push({ p: 2, kind: 'quality', what: `${below}; reworked since that round: the code review first`, why: 'code review, then product: the reworked build is read before it is played', cmd: `./kit judge run ${b.id} --kind code (the reviewer reads the rework; then kit run plays it)` });
       } else rows.push({ p: 2, kind: 'quality', what: below, why: 'the play loop scored it; the owner only sees work at the bar', cmd: `/build ${b.id}: fix what the player listed, worst first (./kit judge list ${b.id}), then play it again` });
     }

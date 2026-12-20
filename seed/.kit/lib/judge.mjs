@@ -190,25 +190,14 @@ export function codeState() {
   return parts.join(' ');
 }
 
-/** Whether the work changed from code state `was` to now (I-20261220-80): a repo's head moved or its uncommitted
- * changes differ, or the team folder moved in files outside its own record. A commit of the loop log alone is no
- * change (`kit commit` stages it every cycle). */
+/** Whether the product changed from code state `was` to now (I-20261220-80): a repo in repos/ (any kind) moved its
+ * head, changed its uncommitted changes, or appeared or went. The judge plays only what is in repos/, so the team
+ * folder never counts: not the loop log `kit commit` stages every cycle, nor a note or a design doc. */
 export function changedSince(was) {
   if (!was) return true;
   const parse = (s) => new Map(String(s).split(' ').filter(Boolean).map((p) => [p.slice(0, p.indexOf('@')), p.slice(p.indexOf('@') + 1)]));
   const [a, b] = [parse(was), parse(codeState())];
-  return [...new Set([...a.keys(), ...b.keys()])].some((n) => {
-    if (a.get(n) === b.get(n)) return false;
-    if (n !== '.' || !a.get(n) || !b.get(n)) return true;
-    const [ha, da = ''] = a.get(n).split('+');
-    const [hb, db = ''] = b.get(n).split('+');
-    if (da !== db) return true;
-    try {
-      return repos.git('.', ['diff', '--name-only', ha, hb]).split('\n').filter(Boolean).some((f) => !OWN.some((d) => f === d || f.startsWith(`${d}/`)));
-    } catch {
-      return true;
-    }
-  });
+  return [...new Set([...a.keys(), ...b.keys()])].some((n) => n !== '.' && a.get(n) !== b.get(n));
 }
 
 /** The bet's whole change: the team folder and each repo since the bet's bases, for the reviewer. */
