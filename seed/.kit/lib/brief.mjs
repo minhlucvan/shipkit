@@ -85,7 +85,7 @@ export function render(b) {
   // A halting stop stops everything; a failed headless run with interactive cycles logging since stops only those.
   const halt = (b.stops || []).find((x) => x.halts);
   const headless = (b.stops || []).filter((x) => !x.halts).map((x) => ` · headless runs stopped: ${x.why}. ${x.how}`).join('');
-  if (halt) out.push(`Loop is stopped: ${halt.why}. ${halt.how}`);
+  if (halt) out.push(`Loop is ${halt.state || 'stopped'}: ${halt.why}. ${halt.how}`);
   else if (b.loopTop) out.push(`Loop is on${headless ? ' (interactive)' : ''}: P${b.loopTop.p} ${b.loopTop.what}${headless}`);
   return out.join('\n');
 }

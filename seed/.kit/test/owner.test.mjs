@@ -130,3 +130,89 @@ test('a project starts with a kickoff: the interview, research, directions, arch
   fs.rmSync(path.join(tmp, 'team/knowledge'), { recursive: true, force: true });
   for (const f of ['product/brief.md', 'team/research/kickoff.md', 'team/design/directions.md', 'team/design/architecture.md', 'team/operating-model.md', 'team/packs/kickoff.md']) fs.rmSync(path.join(tmp, f));
 });
+
+// B-20261220-16. The bench 202612200219-tip-split-claude (its outbox, cycles 11 to 14): the owner approved the kickoff
+// "go with A", the loop closed it with `outbox done`, and the closing row's status "done" was read as "came back done:
+// rework the proposal". A second kickoff request, approved and closed the same way, was misread the same way.
+// Each case replays that sequence through the outbox in its own project, so the shared one above is left as it was.
+const PACK = '## The ask\n\nSign off.\n\n## Problem\n\nbills are split by hand\n\n## Evidence\n\n[research](../research/kickoff.md)\n\n## Options\n\n### A\n\ncalculator\n\n### B\n\nshared tab\n\n## Recommendation\n\nA\n\n## Cost\n\n$12 for milestone 1\n\n## Milestone 1\n\na calculator on your phone\n';
+const OPTIONS = ['go with A', 'go with B', 'change: <what>'];
+async function inProject(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-kickoff-'));
+  const w = (p, s) => {
+    fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
+    fs.writeFileSync(path.join(dir, p), s);
+  };
+  w('team/config.json', '{"name":"k"}');
+  w('product/brief.md', '# Brief\n\nsplit a bill fairly\n');
+  w('team/research/kickoff.md', '# Research\n');
+  w('team/packs/kickoff.md', PACK);
+  process.env.KIT_ROOT = dir;
+  try {
+    return await fn(w);
+  } finally {
+    process.env.KIT_ROOT = tmp;
+  }
+}
+// the owner decides a request in their own words, then the loop closes it: the bench's three rows per request
+async function decideAndClose(outbox, id, status, words, { note = '', closing = '' } = {}) {
+  said(`${id} ${words}`);
+  await outbox.decide(id, status, { viaChat: true, quote: `${id} ${words}`, relay: 'ask', answer: words, note });
+  outbox.done(id, { note: closing });
+}
+
+test('a closed kickoff stays signed off: approved "go with A", then outbox done (the bench\'s R-01)', () => inProject(async () => {
+  const kickoff = await lib('kickoff');
+  const outbox = await lib('outbox');
+  const r = outbox.add('Kickoff: our proposal', { kind: 'kickoff', pack: 'team/packs/kickoff.md', options: OPTIONS, recommend: 'go with A' });
+  await decideAndClose(outbox, r.id, 'approved', 'go with A', { note: "bench owner: the team's pick", closing: 'Owner chose A; specialists being filled; milestone 1 starting' });
+  assert.equal(outbox.get(r.id).decision, 'approved');
+  assert.equal(kickoff.status([]).signoff, 'signed off', 'the owner approved it; closing the request is not a rework');
+  assert.equal(kickoff.signedOff([]), true);
+  assert.deepEqual(kickoff.tasks([]), []);
+}));
+
+test('a closed kickoff stays signed off when it was refiled: R-01, a concepts request, then R-03, each approved and done', () => inProject(async (w) => {
+  const kickoff = await lib('kickoff');
+  const outbox = await lib('outbox');
+  const r1 = outbox.add('Kickoff: our proposal', { kind: 'kickoff', pack: 'team/packs/kickoff.md', options: OPTIONS, recommend: 'go with A' });
+  await decideAndClose(outbox, r1.id, 'approved', 'go with A', { closing: 'Owner chose A; specialists being filled; milestone 1 starting' });
+  w('team/packs/B-20261220-01-concepts.md', PACK);
+  const r2 = outbox.add('Which direction?: Four-person split to the cent', { kind: 'concepts', bet: 'B-20261220-01', pack: 'team/packs/B-20261220-01-concepts.md', options: ['1: Calculator dark', '2: Receipt light'], recommend: '1: Calculator dark' });
+  await decideAndClose(outbox, r2.id, 'approved', '1: Calculator dark');
+  const r3 = outbox.add('Kickoff: confirm go with A', { kind: 'kickoff', pack: 'team/packs/kickoff.md', options: OPTIONS, recommend: 'go with A' });
+  await decideAndClose(outbox, r3.id, 'approved', 'go with A', { closing: 'Owner chose go with A; kickoff signed off, proceeding to advance B-20261220-01.' });
+  assert.equal(kickoff.status([]).signoff, 'signed off');
+  assert.equal(kickoff.signedOff([]), true);
+}));
+
+test('a kickoff the owner sent back with their words still reads rework, open or closed', () => inProject(async () => {
+  const kickoff = await lib('kickoff');
+  const outbox = await lib('outbox');
+  const r = outbox.add('Kickoff: our proposal', { kind: 'kickoff', pack: 'team/packs/kickoff.md', options: OPTIONS, recommend: 'go with A' });
+  said(`${r.id} change: one payer only, no groups`);
+  await outbox.decide(r.id, 'denied', { viaChat: true, quote: `${r.id} change: one payer only, no groups`, relay: 'ask', note: 'one payer only, no groups' });
+  assert.equal(kickoff.signedOff([]), false);
+  assert.match(kickoff.status([]).signoff, /rework the proposal with their words/);
+  outbox.done(r.id);
+  assert.equal(kickoff.signedOff([]), false, 'closing a rejection does not sign it off');
+  assert.match(kickoff.status([]).signoff, /rework/);
+}));
+
+test('a closed kickoff stays signed off for the gate: bet advance designed to building succeeds after approve and done', () => inProject(async (w) => {
+  const kickoff = await lib('kickoff');
+  const outbox = await lib('outbox');
+  const bets = await lib('bets');
+  const r = outbox.add('Kickoff: our proposal', { kind: 'kickoff', pack: 'team/packs/kickoff.md', options: OPTIONS, recommend: 'go with A' });
+  await decideAndClose(outbox, r.id, 'approved', 'go with A', { closing: 'Owner chose A; milestone 1 starting' });
+  w('product/journeys/split.md', '# Split\n\nGiven a bill of $40 and four people\nWhen I enter them\nThen each pays $10\n');
+  const b = bets.create('Split a bill', { size: 'S', problem: 'friends split bills by hand (the brief)', journey: 'split' });
+  bets.score(b.id, { reach: 4, impact: 1, confidence: 0.3, costUsd: 2, sources: 'the brief', evidence: 'opinion' });
+  bets.set(b.id, { ui: 'none', doneWhen: 'npm test' });
+  bets.advance(b.id);
+  bets.advance(b.id);
+  assert.equal(bets.get(b.id).stage, 'designed');
+  bets.advance(b.id);
+  assert.equal(bets.get(b.id).stage, 'building');
+  assert.equal(kickoff.signedOff(bets.all()), true);
+}));

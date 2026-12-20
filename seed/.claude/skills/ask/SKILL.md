@@ -86,12 +86,12 @@ When the owner asks you to research or brainstorm:
 | "kickoff", the first idea for the product, or a change of course | the interview (above) |
 | a change to the vision later | draft it in `product/vision.md` from their words; on their yes write it, `./kit commit -m "owner: vision"`, and `./kit inbox add "<what changes>" --kind idea --source ask` |
 | "it's good", "this is wrong because…" about a delivery | record it on that delivery's outbox id, with their exact words |
-| "note this", an idea, a complaint, a bug | `./kit inbox add` with the right kind; confirm the id; say the loop picks it up from the agenda |
+| "note this", an idea, a complaint, a bug | `./kit inbox add --source ask` with the right kind; confirm the id; say the loop picks it up from the agenda |
 | an answer to a request, in their words ("go with A", "it's good", "no, the tiles are too small") | find which request they mean (below), then record it with their exact words |
 | a question about the product's users, rivals, market or domain | answer from the vault first (`./kit kb --type user\|rival\|domain\|source`, then `team/research/`), citing each note; what the vault does not know goes to the team as a question: `./kit inbox add "<the question>" --kind question --source ask` |
 | "what's waiting for me?" | `./kit outbox list`; for each: what, why, the loop's recommendation |
 | "research X", "help me think about Y", "brainstorm" | as above; on their yes, a note in `product/notes/` and an idea in the inbox |
-| "tell the team…", "make it…", "be harsher on…" | `./kit inbox add` with their exact words, `--for play` when it is about how the product is judged |
+| "tell the team…", "make it…", "be harsher on…" | `./kit inbox add --source ask` with their exact words, `--for play` when it is about how the product is judged |
 
 ## Routing
 

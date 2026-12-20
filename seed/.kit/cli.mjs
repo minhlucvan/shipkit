@@ -143,7 +143,7 @@ async function main() {
     }
     case 'inbox': {
       if (sub === 'add') {
-        const r = inbox.add([...rest].join(' '), { kind: f.kind || 'idea', source: f.source || 'ask', for: str(f.for) || 'make' });
+        const r = inbox.add([...rest].join(' '), { kind: f.kind || 'idea', source: f.source || 'agent', for: str(f.for) || 'make', proof: f.viaChat ? { by: outbox.ownerSaid(f.quote, f.relay), quote: String(f.quote).trim() } : undefined });
         return console.log(`captured ${r.id} [${r.kind}]`);
       }
       if (sub === 'list' || !sub) {
@@ -218,7 +218,7 @@ async function main() {
     case 'loop': {
       if (sub === 'log') {
         const done = typeof f.done === 'string' ? f.done.split(',').map((x) => x.trim()).filter(Boolean) : [];
-        ledger.logCycle({ note: f.note === true ? '' : f.note, done, next: typeof f.next === 'string' ? f.next : '', loop: str(f.loop) || 'make' });
+        ledger.logCycle({ note: f.note === true ? '' : f.note, done, next: typeof f.next === 'string' ? f.next : '', loop: str(f.loop) || 'make', top: (() => { try { return agenda.build({ loop: str(f.loop) || 'make' }).rows[0]; } catch {} })() });
         const told = (await import('./lib/packs.mjs')).refresh();
         return console.log(`cycle logged${told.length ? `\ntold the owner (desktop): ${told.join(' | ')}` : ''}`);
       }

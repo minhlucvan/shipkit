@@ -1,9 +1,12 @@
 // The ledger: what the loop spent (cost.jsonl) and what each cycle did (loop.jsonl).
 // Libraries own numbers: every dollar /ask quotes comes from here, never from a model's estimate.
-import { append, config, localDate, now, readLog } from './store.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { append, config, file, localDate, now, readLog } from './store.mjs';
 
 const COST = 'team/ledger/cost.jsonl';
 const LOOP = 'team/ledger/loop.jsonl';
+const STUCK = '.kit/state/stuck.json';
 export const STAGES = ['brainstorm', 'research', 'design', 'build', 'test', 'review', 'release', 'loop', 'ask', 'process'];
 
 // ---------------------------------------------------------------- cost
@@ -79,10 +82,48 @@ export function summary({ by = 'stage', days = 0 } = {}) {
 // ---------------------------------------------------------------- loop log
 export const LOOPS = ['make', 'play', 'lead'];
 
-export function logCycle({ note, done = [], next = '', loop = 'make' } = {}) {
+/** `top`: the agenda's top row for this loop as the cycle ended (`kit loop log` passes it), so a loop that keeps
+ * failing to move the same work shows from the loop log alone. `waits`: that row is waiting, not work (a quiet or
+ * stop row). */
+export function logCycle({ note, done = [], next = '', loop = 'make', top } = {}) {
   if (!String(note || '').trim()) throw new Error('loop log needs --note: what changed, what was decided, what was learned');
   if (!LOOPS.includes(loop)) throw new Error(`--loop must be one of ${LOOPS.join(', ')}`);
-  return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim() });
+  const at = top && { p: top.p, kind: top.kind, what: top.what, waits: /^(log the cycle|stop)/.test(top.cmd || '') };
+  return append(LOOP, { ts: now(), day: localDate(), loop, note: note.trim(), done, next: next.trim(), ...(at ? { top: at } : {}) });
+}
+
+/** The team is stuck: the last two cycles of a loop did nothing (no stage in their done list) while the same work,
+ * not a wait, sat on top of its agenda. Read from the loop log, so interactive loops count too. The one rule the
+ * banner, the brief, the bell and `kit run` share. A loop's episode ends when the owner's proven word arrives after
+ * it (an inbox entry with the owner's quote, or a decision the owner made: never a source label or an agent closing
+ * an item), or when `top`, that loop's agenda top now (`kit run` passes it with `loop`), is other work: the cause
+ * was fixed. Ended episodes are remembered per loop, so everyone sees the end. */
+export function stuck({ loop: only, top } = {}) {
+  const idle = (c) => (c.done || []).every((d) => ['quiet', 'stopped'].includes(d));
+  const work = (c) => c.top && c.top.p <= 2 && !c.top.waits && !['budget', 'protected', 'winddown', 'quiet'].includes(c.top.kind);
+  const owner = (by) => /^owner \(/.test(by || '');
+  let ended = {};
+  try {
+    const e = JSON.parse(fs.readFileSync(file(STUCK), 'utf8')).ended;
+    if (e && typeof e === 'object') ended = e;
+  } catch {}
+  for (const loop of only ? [only] : LOOPS) {
+    const [a, b] = cycles().filter((c) => (c.loop || 'make') === loop).slice(-2);
+    if (!(a && b && idle(a) && idle(b) && work(a) && work(b) && a.top.what === b.top.what)) continue;
+    const since = b.ts;
+    if (ended[loop] === since) continue;
+    const said =
+      readLog('team/bets/inbox.jsonl').some((r) => r.ownerQuote && owner(r.by) && r.ts >= since) ||
+      readLog('team/bets/outbox.jsonl').some((r) => r.decided && owner(r.decidedBy) && r.decided >= since);
+    if (said || (only && top && top.what !== b.top.what)) {
+      ended = { ...ended, [loop]: since };
+      fs.mkdirSync(path.dirname(file(STUCK)), { recursive: true });
+      fs.writeFileSync(file(STUCK), JSON.stringify({ ended }));
+      continue;
+    }
+    return { loop, what: b.top.what, note: b.note, since };
+  }
+  return null;
 }
 
 /** Each loop's last tick and how long ago, so the lead sees a loop that went quiet. */

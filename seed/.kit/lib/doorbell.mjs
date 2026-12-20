@@ -110,7 +110,12 @@ export function stops() {
   const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
   const failed = f && { why: `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0) };
   const budget = stopState();
-  return [...edits, failed, budget && { ...budget, halts: true }].filter(Boolean);
+  const ask = 'Tell the team what to do in /ask.';
+  const stuck = ledger.LOOPS.map((loop) => ledger.stuck({ loop })).filter(Boolean).map((st) => {
+    const first = (st.note.match(/^.*?[.!?](?=\s|$)/)?.[0] || st.note).slice(0, 140);
+    return { why: `2 cycles in a row could not move "${st.what}" (last cycle: ${first})`, next: ask, how: ask, day: localDate(), key: `stuck:${st.loop}:${st.since}`, loop: st.loop, title: 'The team is stuck', say: 'The team is stuck', state: 'stuck', halts: true };
+  });
+  return [...edits, failed, budget && { ...budget, halts: true }, ...stuck].filter(Boolean);
 }
 
 /** The ids the last ring named: the portal marks them new at #turn. */
@@ -149,8 +154,12 @@ export function desktopShow(text) {
  * the notification through `show`. Returns the lines said, the last one how to open the portal where the click
  * lands; the caller prints them, so a ring no desktop can show still reaches the owner. */
 export function bell({ items = [], desktop = true, dir, show = desktopShow }) {
-  const state = read();
-  const stopped = stops().find((s) => !state.rung.includes(stopKey(s))) || null;
+  const was = read();
+  const active = stops();
+  // a stop that has cleared is forgotten, so the next one, even for the same reason, is new and rings
+  const on = new Set(active.map(stopKey));
+  const state = { ...was, rung: was.rung.filter((k) => !k.startsWith('stop:') || on.has(k)) };
+  const stopped = active.find((s) => !state.rung.includes(stopKey(s))) || null;
   const told = items.map((r) => (r.kind === 'release' ? { ...r, played: productPass(r.bet) } : r));
   const got = ring({ items: told, stopped, rung: state.rung });
   const next = { ...state, cycle: ledger.cycles().length };

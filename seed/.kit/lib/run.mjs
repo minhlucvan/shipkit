@@ -7,7 +7,7 @@
 // (any other CLI, e.g. `codex exec`: only wall-clock minutes are known, so usd is logged as 0 and the note says so).
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { driver, runFailed } from './doorbell.mjs';
+import { driver, runFailed, stops } from './doorbell.mjs';
 import * as ledger from './ledger.mjs';
 import { config, root, underTest, usd } from './store.mjs';
 
@@ -166,9 +166,21 @@ export async function run({ dryRun = false, budget } = {}) {
   if (process.env.KIT_RUN) return { ran: false, reason: 'a cycle cannot start another cycle' };
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
   if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
+  // the cause fixed ends a stuck episode: the loop's agenda top is other work now (ledger.stuck remembers it)
+  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, top: (await import('./agenda.mjs')).build({ loop }).rows[0] });
+  // kit run runs the make loop: another loop being stuck shows on the banner, and does not stop it
+  const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
+  if (stuck) return { ran: false, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told() }) };
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
-  const r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  let r;
+  try {
+    r = await runAgent({ prompt: PROMPT, agent: c.agent, budgetUsd: b.run, stage: 'loop', note: 'kit run', attribute: () => attributeCycle(before), env: { KIT_RUN: '1' } });
+  } catch (e) {
+    // a driver that cannot start (not on PATH, as under cron or launchd) is a failed run, told like one
+    if (!/^could not start /.test(e.message)) throw e;
+    r = { ok: false, exit: null, usd: 0, result: e.message.replace(/(?:[A-Za-z]:)?[\\/]\S*[\\/]/g, '') }; // names the command, not its folders
+  }
   // a failed run stops headless runs while its driver is the configured one, until a run works
   runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
   return { ran: true, ...r, told: await told() };
