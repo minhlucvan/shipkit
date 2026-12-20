@@ -161,3 +161,23 @@ describe('run', () => {
     assert.equal(r.ok, true);
   });
 });
+
+// I-20261220-76: test temp folders filled the disk. A slice of the suite, run with TMPDIR at an empty folder,
+// leaves it empty: every test file removes what it made, on failure too.
+test('a slice of the suite leaves an empty TMPDIR empty', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-tmpdir-'));
+  try {
+    const here = path.dirname(new URL(import.meta.url).pathname);
+    const files = ['check', 'grow', 'floor', 'headless-judge', 'owner'].map((n) => path.join(here, `${n}.test.mjs`));
+    const env = { ...process.env, TMPDIR: empty, TMP: empty, TEMP: empty };
+    delete env.NODE_TEST_CONTEXT;
+    delete env.KIT_ROOT;
+    delete env.KIT_TRANSCRIPTS;
+    const r = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', env, timeout: 300000 });
+    assert.equal(r.status, 0, (r.stdout + r.stderr).slice(-3000));
+    assert.deepEqual(fs.readdirSync(empty), [], 'what the slice left in TMPDIR');
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
