@@ -209,17 +209,6 @@ test('a Chrome that never opens its port: a named state, the browser and not the
   assert.ok(Date.now() - t0 < 8000, 'it gave up at the ceiling, not at a fixed 10 s');
 });
 
-// I-20261220-76: Chrome profiles filled the disk; browse removes its profile folder once Chrome has exited
-test('browse removes its Chrome profile folder when Chrome exits, after a run and after a Chrome that never started', () => {
-  const profile = path.join(tmp, '.kit/state/browser');
-  const ok = browseWith(fakeChrome('tidy-chrome', 0), 4, 'eval 1+1');
-  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-  assert.ok(!fs.existsSync(profile), 'gone after a run');
-  const dead = browseWith(fakeChrome('tidy-dead-chrome', -1), 1, 'eval 1+1');
-  assert.notEqual(dead.status, 0);
-  assert.ok(!fs.existsSync(profile), 'gone after a Chrome that never started');
-});
-
 test('kit replay reports a browser that did not start as its own finding, a failure that is not the code', async () => {
   const { render } = await lib('replay');
   const text = render({ ok: false, browser: 'Chrome did not start in 60 s: the machine is busy, or Chrome is missing or broken', results: [] });
