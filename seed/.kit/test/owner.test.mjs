@@ -242,6 +242,42 @@ test('a quote shorter than a sentence (3 words, 12 characters) is refused, even 
   assert.doesNotMatch(kit('inbox', 'list', '--all').stdout, /\] (ship it|go with A)$/m);
 });
 
+// the lead's call on I-74: a short reply ("go", "yes") stands only as the latest message of the ask session relaying it
+function relayFrom(session, command) {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (c) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command: c } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '' } });
+  assert.equal(call('./kit role ask').status, 0);
+  const g = call(command);
+  assert.equal(g.status, 0, g.stderr);
+}
+
+test('a short quote passes when it is the whole of the owner\'s latest message in the relaying ask session', () => {
+  said('go', { session: 'ask-1' });
+  relayFrom('ask-1', './kit inbox add "go" --kind feedback --source ask --via-chat --quote "go" --relay ask');
+  const r = kit('inbox', 'add', 'go', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'go', '--relay', 'ask');
+  assert.equal(r.status, 0, r.stderr);
+  const id = kit('outbox', 'add', 'Totals: bigger again?', '--kind', 'direction', '--detail', 'd', '--option', 'yes', '--option', 'no', '--recommend', 'yes').stdout.match(/R-\d{8}-\d\d/)[0];
+  said('yes', { session: 'ask-1' });
+  relayFrom('ask-1', `./kit outbox approve ${id} --via-chat --quote "yes" --relay ask`);
+  const ok = kit('outbox', 'approve', id, '--via-chat', '--quote', 'yes', '--relay', 'ask');
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test('the same short text as an older message, or the latest of another session, keeps the 3-word, 12-character floor', () => {
+  said('ok', { session: 'ask-2' });
+  said('and make the totals bigger on phones', { session: 'ask-2' });
+  relayFrom('ask-2', './kit inbox add "ok" --kind feedback --source ask --via-chat --quote "ok" --relay ask');
+  const older = kit('inbox', 'add', 'ok', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'ok', '--relay', 'ask');
+  assert.notEqual(older.status, 0, older.stdout);
+  assert.match(older.stderr, /too short to stand as the owner's word: at least 3 words and 12 characters/);
+  said('fine', { session: 'other' });
+  relayFrom('ask-2', './kit inbox add "fine" --kind feedback --source ask --via-chat --quote "fine" --relay ask');
+  const other = kit('inbox', 'add', 'fine', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'fine', '--relay', 'ask');
+  assert.notEqual(other.status, 0, other.stdout);
+  assert.match(other.stderr, /too short to stand as the owner's word/);
+  assert.doesNotMatch(kit('inbox', 'list', '--all').stdout, /\] (ok|fine)$/m);
+});
+
 test('the ask path still records the owner\'s whole message, inbox and outbox (spacing at the ends trimmed)', () => {
   said('  please make the totals bigger on phones  ');
   const add = kit('inbox', 'add', 'please make the totals bigger on phones', '--kind', 'feedback', '--source', 'ask', '--via-chat', '--quote', 'please make the totals bigger on phones', '--relay', 'ask');

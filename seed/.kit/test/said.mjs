@@ -8,8 +8,8 @@ export function chats(tmp) {
   fs.mkdirSync(process.env.KIT_TRANSCRIPTS, { recursive: true });
 }
 
-/** The owner types this in /ask. */
-export function said(text) {
+/** The owner types this in /ask, in the session `session` (its transcript is <session>.jsonl). */
+export function said(text, { session = 'owner' } = {}) {
   const line = { type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: `<command-name>/ask</command-name>\n<command-args>${text}</command-args>` } };
-  fs.appendFileSync(path.join(process.env.KIT_TRANSCRIPTS, 'owner.jsonl'), `${JSON.stringify(line)}\n`);
+  fs.appendFileSync(path.join(process.env.KIT_TRANSCRIPTS, `${session}.jsonl`), `${JSON.stringify(line)}\n`);
 }
