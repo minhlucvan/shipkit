@@ -26,10 +26,15 @@ const judged = (bet, { pass }) => {
   log('team/ledger/verdicts.jsonl', { type: 'confirm', token: `t-${bet}`, bet, kind: 'product' });
 };
 
+/** The day every test here books to, and every kit subprocess sees (it inherits the env): the budget tests add up
+ * spend across tests, and a real midnight between two of them emptied "today" and started a real cycle. */
+const DAY = '2001-02-03';
+
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-bell-'));
   put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 5 } }));
   process.env.KIT_ROOT = tmp;
+  process.env.KIT_TODAY = DAY;
 });
 
 test('one new release item: "Ready to try: <title>. The judge played it first." and its click opens that tile', async () => {
@@ -427,4 +432,20 @@ test('kit run --cycles 2 with the day spent prints "told the owner" once for the
   assert.equal(out.match(/told the owner \(desktop\): /g)?.length, 1, out);
   assert.match(out, /told the owner \(desktop\): The team stopped: daily budget spent: \$\d+\.\d\d of \$2\.00\. It starts again tomorrow, or raise today's cap\. \| open .*bell-banner\.html {2}\(lands on #banner\)/);
   assert.doesNotMatch(kitRun(), /told the owner/, 'the same stop is not told twice');
+});
+
+test('the day is pinned: the ledger, the budget stop and a kit subprocess all use KIT_TODAY, whatever the clock says', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const ledger = await import('../lib/ledger.mjs');
+  const store = await import('../lib/store.mjs');
+  assert.equal(store.localDate(), DAY);
+  assert.equal(store.localDate(new Date(2020, 0, 2)), '2020-01-02', 'a given date is still that date');
+  ledger.logCost({ usd: 0, stage: 'loop' });
+  assert.equal(ledger.costRows().at(-1).day, DAY);
+  const seen = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', env: { ...process.env } });
+  assert.equal(seen, DAY, 'a kit subprocess sees the same day');
+  const real = { ...process.env };
+  delete real.NODE_TEST_CONTEXT;
+  const outside = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', env: real });
+  assert.equal(outside, new Date().toLocaleDateString('sv-SE'), 'a process outside the test runner ignores KIT_TODAY: a real run books to the real day');
 });

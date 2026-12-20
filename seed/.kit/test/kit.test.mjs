@@ -13,6 +13,8 @@ before(() => {
   fs.writeFileSync(path.join(tmp, 'team/config.json'), JSON.stringify({ name: 't', caps: { constitutionLines: 5, skills: 1, skillLines: 3 }, budget: { perCycleUsd: 1, perDayUsd: 3 } }));
   fs.writeFileSync(path.join(tmp, 'CLAUDE.md'), 'a\nb\n');
   process.env.KIT_ROOT = tmp;
+  // the budget test adds up spend across tests: pin today, so a real midnight between them cannot empty it
+  process.env.KIT_TODAY = new Date().toLocaleDateString('sv-SE');
   chats(tmp);
 });
 
@@ -122,6 +124,23 @@ describe('agenda and friction', () => {
 });
 
 describe('run', () => {
+  test('under the test runner a kit run with no agent configured refuses a real model run and spends nothing', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-nomodel-'));
+    fs.mkdirSync(path.join(root, 'team'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'team/config.json'), JSON.stringify({ name: 'n', budget: { perCycleUsd: 1, perDayUsd: 100 } }));
+    // a belt as well as the braces: no claude on this PATH, so even a broken refusal cannot spend
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-nopath-'));
+    const cli = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'cli.mjs');
+    const r = spawnSync(process.execPath, [cli, 'run'], { cwd: root, encoding: 'utf8', env: { ...process.env, KIT_ROOT: root, PATH: empty } });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr + r.stdout, /refused a real model run \(claude\) under the test runner/);
+    assert.ok(!fs.existsSync(path.join(root, 'team/ledger/cost.jsonl')), 'nothing billed');
+    // in process too, for any agent the kit starts (a cycle, a judge, a reviewer, a swarm worker)
+    const { runAgent } = await lib('run');
+    const { config } = await lib('store');
+    await assert.rejects(runAgent({ prompt: 'p', agent: config().agent, budgetUsd: 1, cwd: root }), /refused a real model run/);
+  });
   test('the claude command carries the cycle budget and the headless denials', async () => {
     const { command } = await lib('run');
     const { config } = await lib('store');

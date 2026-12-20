@@ -6,9 +6,10 @@
 // every model at Claude's prices: 44x too high for DeepSeek, decision 003) and `command`
 // (any other CLI, e.g. `codex exec`: only wall-clock minutes are known, so usd is logged as 0 and the note says so).
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { driver, runFailed } from './doorbell.mjs';
 import * as ledger from './ledger.mjs';
-import { config, root, usd } from './store.mjs';
+import { config, root, underTest, usd } from './store.mjs';
 
 export { driver };
 
@@ -80,6 +81,10 @@ export function parseClaude(stdout, prices, configured = '') {
 /** Start one agent and bill it. Resolves with { ok, usd, minutes, result, exit }. */
 export function runAgent({ prompt, agent, budgetUsd, cwd = root(), bet = '', stage = 'loop', note = '', env = {}, attribute }) {
   const { cmd, args } = command(agent, prompt, Number(budgetUsd).toFixed(2));
+  // no test ever starts a paid model run outside the ledger; one that truly needs it opts in with KIT_TEST_REAL_MODEL
+  if (underTest() && path.basename(cmd) === 'claude' && !process.env.KIT_TEST_REAL_MODEL) {
+    return Promise.reject(new Error('refused a real model run (claude) under the test runner: give the test a command agent, or set KIT_TEST_REAL_MODEL'));
+  }
   const t0 = Date.now();
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
