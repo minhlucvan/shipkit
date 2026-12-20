@@ -235,7 +235,8 @@ export async function run({ dryRun = false, budget } = {}) {
 }
 
 /** Run the product judge on `id` (judge.mjs imports this module, so it is imported here when needed). A judge that
- * fails or records no verdict stops headless runs like a failed run. */
+ * fails or records no verdict stops headless runs like a failed run, named as the judge's; one that records a verdict
+ * is a run that worked, so it clears an earlier failure. */
 async function judgeFirst(id, c) {
   const judge = await import('./judge.mjs');
   let r;
@@ -246,9 +247,10 @@ async function judgeFirst(id, c) {
   }
   if (!r.ok || !r.verdict) {
     const why = `the product judge failed on ${id}: ${String(r.result || '').trim().split('\n').filter(Boolean).at(-1) || `no verdict (exit ${r.exit})`}`;
-    runFailed(why, driver(c.agent));
+    runFailed(why, driver(c.agent), { named: true });
     return { ran: false, ok: false, halts: true, reason: why, told: await told() };
   }
+  runFailed(null, driver(c.agent));
   return { ran: false, judged: id, reason: `judged ${id} in its own process (product: ${r.verdict.verdict}). No cycle this run: the next kit run starts one.`, told: await told() };
 }
 

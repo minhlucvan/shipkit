@@ -99,10 +99,27 @@ test('(iii) a judge that fails is told as a failed run: headless runs stop, the 
   const out = r.stdout + r.stderr;
   assert.notEqual(r.status, 0, out);
   assert.match(out, new RegExp(`^stopped: the product judge failed on ${id}: Chrome would not start; no verdict$`, 'm'));
-  assert.match(out, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: node cycle\\.cjs failed: the product judge failed on ${id}: Chrome would not start; no verdict\\.`, 'm'));
+  // review 952934b5b2f9221c: the stop names the judge, not the cycle's driver
+  assert.match(out, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: the product judge failed on ${id}: Chrome would not start; no verdict\\. Look at the last run's output, then start headless runs again\\.`, 'm'));
+  assert.doesNotMatch(out, /cycle\.cjs failed/);
   assert.equal(verdicts(dir, 'product').length, 0);
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
-  assert.match(kit('brief'), /^Loop is stopped: node cycle\.cjs failed: the product judge failed on/m);
+  const brief = kit('brief');
+  assert.match(brief, new RegExp(`^Loop is stopped: the product judge failed on ${id}: Chrome would not start; no verdict\\.`, 'm'));
+  assert.doesNotMatch(brief, /cycle\.cjs failed/);
+});
+
+test('a judge round that succeeds after a failed one clears the stop: brief and banner no longer say headless runs stopped', () => {
+  const { dir, kit, id } = reviewedProject();
+  assert.notEqual(kitRun(dir, [], { FAKE_JUDGE: 'fail-exit' }).status, 0);
+  assert.match(kit('brief'), /^Loop is stopped: /m);
+  const ok = kitRun(dir);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, new RegExp(`^judged ${id} in its own process \\(product: pass\\)`, 'm'));
+  const brief = kit('brief');
+  assert.doesNotMatch(brief, /stopped/, brief);
+  kit('portal');
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/);
 });
 
 test('(iv) kit run --dry-run says it would judge, and judges nothing', () => {
