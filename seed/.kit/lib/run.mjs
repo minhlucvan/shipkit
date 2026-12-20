@@ -1,7 +1,9 @@
 // Running agents headless, billed. Every agent the kit starts (a cycle, a judge, a swarm worker) goes through
 // runAgent: it gets a budget, its tool limits, and its real cost written to the ledger against a bet and a stage,
 // from the agent's own report, never an estimate.
-// Adapters: `claude` (reads --output-format json: total_cost_usd, usage, duration_ms, session_id) and `command`
+// Adapters: `claude` (reads --output-format json: total_cost_usd, usage, modelUsage, duration_ms, session_id; a
+// non-Claude model behind an Anthropic-compatible endpoint is priced from config "prices", because Claude Code bills
+// every model at Claude's prices: 44x too high for DeepSeek, decision 003) and `command`
 // (any other CLI, e.g. `codex exec`: only wall-clock minutes are known, so usd is logged as 0 and the note says so).
 import { spawn } from 'node:child_process';
 import * as ledger from './ledger.mjs';
@@ -25,13 +27,34 @@ export function command(a, prompt, budgetUsd) {
   throw new Error(`unknown agent name "${a.name}": use "claude" or "command"`);
 }
 
+/** What a run cost: Claude models at the figure Claude Code reports, any other from config "prices" and its tokens.
+ * A model with no price keeps its reported figure and the note says so: never $0, never silently. */
+export function billed(json, prices = config().prices || {}) {
+  const models = Object.entries(json.modelUsage || {});
+  const claude = (m) => m.startsWith('claude');
+  const reported = json.total_cost_usd ?? 0;
+  // without per-model usage the model is unknown: it may be DeepSeek billed at Claude's prices
+  if (!models.length) return { usd: reported, note: 'no per-model usage in the run report: logged at the reported total, Claude prices' };
+  if (models.every(([m]) => claude(m))) return { usd: reported };
+  let total = 0;
+  const unpriced = [];
+  for (const [m, x] of models) {
+    const u = { input_tokens: x.inputTokens, output_tokens: x.outputTokens, cache_read_input_tokens: x.cacheReadInputTokens, cache_creation_input_tokens: x.cacheCreationInputTokens };
+    const p = claude(m) ? null : ledger.price(m, u, prices);
+    if (p == null && !claude(m)) unpriced.push(`${m} (logged at the reported ${usd(x.costUSD ?? 0)}, Claude prices)`);
+    total += p ?? x.costUSD ?? 0;
+  }
+  const note = unpriced.length ? `not priced: ${unpriced.join(', ')}; add to team/config.json "prices"` : '';
+  return note ? { usd: +total.toFixed(6), note } : { usd: +total.toFixed(6) };
+}
+
 /** Parse a claude --output-format json result. */
-export function parseClaude(stdout) {
+export function parseClaude(stdout, prices) {
   const text = String(stdout || '').trim();
   const json = JSON.parse(text.slice(text.lastIndexOf('\n{') + 1 || 0));
   const u = json.usage || {};
   return {
-    usd: json.total_cost_usd ?? 0,
+    ...billed(json, prices),
     minutes: json.duration_ms != null ? +(json.duration_ms / 60000).toFixed(2) : undefined,
     tokensIn: u.input_tokens,
     tokensOut: u.output_tokens,

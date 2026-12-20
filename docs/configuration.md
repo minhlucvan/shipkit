@@ -21,7 +21,11 @@ Keys you leave out take the defaults below.
 | `killCostMultiple` | 2 | a piece of work that spends this many times its estimate goes to the top of the agenda to cut or drop |
 
 Spend comes from every open session's transcript, priced with `prices` (USD per million tokens: input, output, cache
-read). Update them when model prices change. `./kit cost --by role|bet|stage|model|day` shows where it went.
+read, and optionally cache write; without it, writes cost Claude's 1.25x or 2x input). A `./kit run` on a non-Claude
+model (DeepSeek through an Anthropic-compatible endpoint) is priced from the same table, not from the figure Claude
+Code reports; a model missing from it is logged at that figure with a note. Update them when model prices change.
+With several bets in progress, open-session spend is booked to no bet. `./kit cost --by role|bet|stage|model|day`
+shows where it went.
 
 ## Models
 

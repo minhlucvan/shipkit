@@ -1,6 +1,6 @@
 // The ledger: what the loop spent (cost.jsonl) and what each cycle did (loop.jsonl).
 // Libraries own numbers: every dollar /ask quotes comes from here, never from a model's estimate.
-import { append, localDate, now, readLog } from './store.mjs';
+import { append, config, localDate, now, readLog } from './store.mjs';
 
 const COST = 'team/ledger/cost.jsonl';
 const LOOP = 'team/ledger/loop.jsonl';
@@ -22,6 +22,21 @@ export function logCost({ usd, stage = 'loop', bet = '', model = '', minutes, to
 }
 
 export const costRows = () => readLog(COST);
+
+/** The price of one model's usage, from config "prices": [input, output, cache read, cache write?] per million
+ * tokens, the longest matching name first. Without a cache-write price, writes are Claude's: 1.25x input (5 min) or
+ * 2x (1 h). Null when the model has no price. */
+export function price(model, u, prices = config().prices || {}) {
+  const key = Object.keys(prices).sort((a, b) => b.length - a.length).find((k) => String(model).startsWith(k));
+  if (!key) return null;
+  const [pin, pout, pread, pwrite] = prices[key];
+  const c = u.cache_creation || {};
+  const w1h = c.ephemeral_1h_input_tokens ?? 0;
+  const w5m = c.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens || 0) - w1h);
+  const writes = pwrite != null ? (w5m + w1h) * pwrite : w5m * pin * 1.25 + w1h * pin * 2;
+  const usd = ((u.input_tokens || 0) * pin + (u.output_tokens || 0) * pout + (u.cache_read_input_tokens || 0) * pread + writes) / 1e6;
+  return u.speed === 'fast' ? usd * 2 : usd;
+}
 
 /** Rows from the last `days` local days (0 = all). */
 export function since(days) {

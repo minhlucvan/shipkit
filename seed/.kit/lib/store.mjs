@@ -62,13 +62,20 @@ export const DEFAULT_CONFIG = {
   // the model each loop and the player run on (the lead passes them when it starts sessions and subagents):
   // judgement-heavy work on the strongest model, steering and routine checks on a cheaper one
   models: { lead: 'sonnet', make: 'opus', play: 'sonnet', player: 'opus', specialist: 'opus' },
-  // USD per million tokens [input, output, cache read]; cache writes are 1.25x input (5 min) or 2x (1 h), fast 2x.
-  // Used to price open sessions from their transcripts (./kit run reads the cost its runs report).
+  // USD per million tokens [input, output, cache read, cache write]; without a cache-write price, writes are 1.25x
+  // input (5 min) or 2x (1 h); fast 2x. Prices open sessions from their transcripts, and ./kit run's non-Claude
+  // models (Claude runs keep the cost Claude Code reports, which prices every model as if it were Claude).
   prices: {
     'claude-fable-5-2': [8, 40, 0.2],
     'claude-opus-5-5': [4, 20, 0.2],
     'claude-sonnet-5-5': [2, 10, 0.1],
     'claude-haiku-5-5': [0.1, 0.5, 0.01],
+    // DeepSeek at peak hours (off-peak is half), api-docs.deepseek.com/quick_start/pricing, read 2026-12-20:
+    // [cache miss, output, cache hit, cache miss]: writing the cache costs no more than a miss
+    'deepseek-flash': [0.3, 1.2, 0.006, 0.3],
+    'deepseek-v4-pro': [1.32, 3.96, 0.044, 1.32],
+    'deepseek-chat': [0.3, 1.2, 0.006, 0.3],
+    'deepseek-reasoner': [0.3, 1.2, 0.006, 0.3],
   },
   // the play loop's bar: every dimension scored 1-10 by a player who did not build it; the bet reaches the owner
   // only when each one is at the bar. 10 = as good as the best reference; 8 = a good release; 6 = a prototype.
