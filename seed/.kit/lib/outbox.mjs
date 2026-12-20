@@ -118,6 +118,9 @@ export function ownerLines({ hours = 24 } = {}) {
 
 const squash = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
 
+/** The owner's words, checked against what they typed in this folder: who relayed them, for the record. */
+export const ownerSaid = (quote, relay) => chatConfirm('', quote, relay);
+
 function chatConfirm(id, quote, relay) {
   const q = String(quote || '').trim();
   if (!q) throw new Error("--via-chat needs --quote: the owner's exact words from the chat");

@@ -143,7 +143,7 @@ async function main() {
     }
     case 'inbox': {
       if (sub === 'add') {
-        const r = inbox.add([...rest].join(' '), { kind: f.kind || 'idea', source: f.source || 'ask', for: str(f.for) || 'make' });
+        const r = inbox.add([...rest].join(' '), { kind: f.kind || 'idea', source: f.source || 'agent', for: str(f.for) || 'make', proof: f.viaChat ? { by: outbox.ownerSaid(f.quote, f.relay), quote: String(f.quote).trim() } : undefined });
         return console.log(`captured ${r.id} [${r.kind}]`);
       }
       if (sub === 'list' || !sub) {

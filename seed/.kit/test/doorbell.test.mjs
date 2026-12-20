@@ -622,6 +622,8 @@ test('stuck: a lead steer, a play finding, an unlabelled entry, --source ask wit
   assert.equal(inbox.all().at(-1).source, 'agent', 'an unlabelled entry is not the owner\'s');
   kit('inbox', 'add', 'raise the cap to 20 lines', '--kind', 'feedback', '--source', 'ask');
   const r = outbox.add('Pick a font', { kind: 'direction', detail: 'd', options: ['a', 'b'], recommend: 'a' });
+  // the owner decided it long before the team got stuck; the loop closes it now
+  fs.appendFileSync(path.join(dir, 'team/bets/outbox.jsonl'), `${JSON.stringify({ id: r.id, status: 'approved', decision: 'approved', decided: '2000-01-01T00:00:00Z', decidedBy: 'owner (terminal)' })}\n`);
   outbox.done(r.id, { note: 'closed by the loop' });
   assert.match(brief.render(brief.build()), /Loop is stuck/);
   assert.equal((await run.run()).ran, false, 'still stuck');

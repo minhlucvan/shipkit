@@ -12,13 +12,15 @@ export const openItems = () => all().filter((r) => r.status === 'open');
 
 export const FOR = ['make', 'play'];
 
-export function add(text, { kind = 'idea', source = 'ask', for: to = 'make' } = {}) {
+/** `source` is a label, 'agent' unless said otherwise. `proof`: the owner's own words, checked against what they typed
+ * (outbox.ownerSaid, as outbox decisions are): { by, quote }. Only an entry with it is the owner's word. */
+export function add(text, { kind = 'idea', source = 'agent', for: to = 'make', proof } = {}) {
   if (!FOR.includes(to)) throw new Error(`--for must be ${FOR.join(' or ')}`);
   const t = String(text || '').trim();
   if (!t) throw new Error('inbox add needs text');
   if (!KINDS.includes(kind)) throw new Error(`--kind must be one of ${KINDS.join(', ')}`);
   const id = nextId('I', merged(LOG).keys());
-  return append(LOG, { id, kind, text: t, source, status: 'open', ts: now(), ...(to === 'play' ? { for: 'play' } : {}) });
+  return append(LOG, { id, kind, text: t, source, status: 'open', ts: now(), ...(to === 'play' ? { for: 'play' } : {}), ...(proof ? { by: proof.by, ownerQuote: proof.quote } : {}) });
 }
 
 export function done(id, { note = '', drop = false } = {}) {

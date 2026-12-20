@@ -110,11 +110,12 @@ export function stops() {
   const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
   const failed = f && { why: `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0) };
   const budget = stopState();
-  const st = ledger.stuck();
   const ask = 'Tell the team what to do in /ask.';
-  const first = st && (st.note.match(/^.*?[.!?](?=\s|$)/)?.[0] || st.note).slice(0, 140);
-  const stuck = st && { why: `2 cycles in a row could not move "${st.what}" (last cycle: ${first})`, next: ask, how: ask, day: localDate(), key: `stuck:${st.since}`, title: 'The team is stuck', say: 'The team is stuck', state: 'stuck', halts: true };
-  return [...edits, failed, budget && { ...budget, halts: true }, stuck].filter(Boolean);
+  const stuck = ledger.LOOPS.map((loop) => ledger.stuck({ loop })).filter(Boolean).map((st) => {
+    const first = (st.note.match(/^.*?[.!?](?=\s|$)/)?.[0] || st.note).slice(0, 140);
+    return { why: `2 cycles in a row could not move "${st.what}" (last cycle: ${first})`, next: ask, how: ask, day: localDate(), key: `stuck:${st.loop}:${st.since}`, loop: st.loop, title: 'The team is stuck', say: 'The team is stuck', state: 'stuck', halts: true };
+  });
+  return [...edits, failed, budget && { ...budget, halts: true }, ...stuck].filter(Boolean);
 }
 
 /** The ids the last ring named: the portal marks them new at #turn. */

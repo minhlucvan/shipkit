@@ -79,28 +79,31 @@ export function logCycle({ note, done = [], next = '', loop = 'make', top } = {}
 
 /** The team is stuck: the last two cycles of a loop did nothing (no stage in their done list) while the same work,
  * not a wait, sat on top of its agenda. Read from the loop log, so interactive loops count too. The one rule the
- * banner, the brief, the bell and `kit run` share. An episode ends when the owner's word arrives after it (an
- * inbox entry from /ask, a decision in the outbox), or when `top` (the loop's agenda top now, which `kit run`
- * passes) is other work: the cause was fixed. That end is remembered, so everyone sees it. */
-export function stuck({ top } = {}) {
+ * banner, the brief, the bell and `kit run` share. A loop's episode ends when the owner's proven word arrives after
+ * it (an inbox entry with the owner's quote, or a decision the owner made: never a source label or an agent closing
+ * an item), or when `top`, that loop's agenda top now (`kit run` passes it with `loop`), is other work: the cause
+ * was fixed. Ended episodes are remembered per loop, so everyone sees the end. */
+export function stuck({ loop: only, top } = {}) {
   const idle = (c) => (c.done || []).every((d) => ['quiet', 'stopped'].includes(d));
   const work = (c) => c.top && c.top.p <= 2 && !c.top.waits && !['budget', 'protected', 'winddown', 'quiet'].includes(c.top.kind);
-  const ended = (() => {
-    try {
-      return JSON.parse(fs.readFileSync(file(STUCK), 'utf8')).ended || '';
-    } catch {
-      return '';
-    }
-  })();
-  for (const loop of LOOPS) {
+  const owner = (by) => /^owner \(/.test(by || '');
+  let ended = {};
+  try {
+    const e = JSON.parse(fs.readFileSync(file(STUCK), 'utf8')).ended;
+    if (e && typeof e === 'object') ended = e;
+  } catch {}
+  for (const loop of only ? [only] : LOOPS) {
     const [a, b] = cycles().filter((c) => (c.loop || 'make') === loop).slice(-2);
     if (!(a && b && idle(a) && idle(b) && work(a) && work(b) && a.top.what === b.top.what)) continue;
     const since = b.ts;
-    if (ended === since) continue;
-    const said = readLog('team/bets/inbox.jsonl').some((r) => ['ask', 'owner'].includes(r.source) && r.ts >= since) || readLog('team/bets/outbox.jsonl').some((r) => r.decided && r.decided >= since);
-    if (said || (top && top.what !== b.top.what)) {
+    if (ended[loop] === since) continue;
+    const said =
+      readLog('team/bets/inbox.jsonl').some((r) => r.ownerQuote && owner(r.by) && r.ts >= since) ||
+      readLog('team/bets/outbox.jsonl').some((r) => r.decided && owner(r.decidedBy) && r.decided >= since);
+    if (said || (only && top && top.what !== b.top.what)) {
+      ended = { ...ended, [loop]: since };
       fs.mkdirSync(path.dirname(file(STUCK)), { recursive: true });
-      fs.writeFileSync(file(STUCK), JSON.stringify({ ended: since }));
+      fs.writeFileSync(file(STUCK), JSON.stringify({ ended }));
       continue;
     }
     return { loop, what: b.top.what, note: b.note, since };
