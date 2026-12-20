@@ -328,14 +328,15 @@ test('a run that fails stops the loop: it rings once, shows at #banner with what
   agent('API Error: 402 Insufficient Balance\n', 1);
   const r = await run.run();
   assert.equal(r.ok, false);
-  const said = 'Headless runs stopped: node provider.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.';
-  assert.equal(r.told[0], said);
+  // I-20261220-89: the stop names the team's next try on its own, so the owner has nothing to type
+  assert.match(r.told[0], /^Headless runs stopped: node provider\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account: the team tries again on its own at \d\d:\d\d\.$/);
   assert.match(r.told[1], /\(lands on #banner\)$/);
   const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
-  assert.ok(html.includes('<div class="card stop" id="banner"><b>Headless runs have stopped:</b> node provider.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.</div>'), html);
-  assert.match(html, /Nothing waits for you\./, 'nothing is logging: the team is not working');
+  assert.match(html, /<div class="card stop" id="banner"><b>Headless runs have stopped:<\/b> node provider\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account: the team tries again on its own at \d\d:\d\d\.<\/div>/, html);
+  assert.match(html, /Waiting for you \(1\)/, 'the stop waits for the owner');
+  assert.doesNotMatch(html, /Nothing waits for you/, 'while a stop holds, something waits for the owner');
   const text = brief.render(brief.build());
-  assert.match(text, /Loop is stopped: node provider\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\./);
+  assert.match(text, /Loop is stopped: node provider\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account: the team tries again on its own at \d\d:\d\d\./);
   assert.doesNotMatch(text, /Loop is on/);
   assert.deepEqual((await run.run()).told, [], 'the same failure rings once');
   agent('done\n', 0);
@@ -355,15 +356,15 @@ test('a failed run on one driver: interactive cycles do not clear it; a new conf
     put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
   };
   const page = () => fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
-  const banner = '<b>Headless runs have stopped:</b> node deepseek.mjs failed: API Error: 402 Insufficient Balance. Top up or check the provider account, then start headless runs again.';
+  const banner = /<b>Headless runs have stopped:<\/b> node deepseek\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account: the team tries again on its own at \d\d:\d\d\./;
   driver('.fake/deepseek.mjs', 'API Error: 402 Insufficient Balance\n', 1);
   assert.equal((await run.run()).ok, false);
   ledger.logCycle({ note: 'a /loop /cycle session worked on' });
   packs.refresh();
-  assert.ok(page().includes(banner), 'an interactive cycle says nothing about the provider: the banner stays');
+  assert.match(page(), banner, 'an interactive cycle says nothing about the provider: the banner stays');
   assert.match(page(), /Nothing: the team is working\./, 'and the team is working, interactively');
   const text = brief.render(brief.build());
-  assert.match(text, /Loop is on \(interactive\): P\d .+ · headless runs stopped: node deepseek\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\./);
+  assert.match(text, /Loop is on \(interactive\): P\d .+ · headless runs stopped: node deepseek\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account: the team tries again on its own at \d\d:\d\d\./);
   assert.doesNotMatch(text, /Loop is stopped/);
   const bell = await import('../lib/doorbell.mjs');
   driver('.fake/claude.mjs', 'done\n', 0);
@@ -402,18 +403,23 @@ test('kit scorecard prints its lessons in words', async () => {
 
 test('under kit run, a cycle whose own loop log rang does not ring again at its end; one that did not log rings there', async () => {
   const run = await import('../lib/run.mjs');
-  const agent = (file, body) => {
-    put(file, `import { execFileSync } from 'node:child_process';\nconst kit = (...a) => process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8', timeout: 120000 }));\n${body}\n`);
-    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 100 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, file)] } }));
-  };
-  agent('.fake/logs.mjs', "kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two', '--done', 'research');");
-  const r = await run.run();
-  assert.ok(r.ok, r.result);
-  assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
-  assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
-  agent('.fake/silent.mjs', "kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
-  const s = await run.run();
-  assert.equal(s.told[0], 'Your call: Pick a logo. The team recommends: b.');
+  // its own project, and cycles that do work (a commit): a cycle that only files and claims a stage is idle
+  // (I-20261220-93), and the shared folder's earlier idle ticks would make it stuck
+  const { dir } = await newProject({ bet: true, git: true });
+  const agent = (body) => fs.writeFileSync(path.join(dir, 'cycle.cjs'), `const kit = (...a) => process.stdout.write(require('child_process').execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { encoding: 'utf8', timeout: 120000 }));\n${COMMITS_WORK}\n${body}\n`);
+  process.env.KIT_ROOT = dir;
+  try {
+    agent("kit('outbox', 'add', 'Try the levels', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'a');\nkit('outbox', 'add', 'Buy a domain', '--kind', 'external', '--detail', 'd');\nkit('loop', 'log', '--note', 'filed two', '--done', 'research');");
+    const r = await run.run();
+    assert.ok(r.ok, r.result);
+    assert.match(r.result, /told the owner \(desktop\): 2 things wait for you: 2 to decide \(Try the levels, Buy a domain\)\./);
+    assert.deepEqual(r.told, [], 'the cycle end sees nothing new');
+    agent("kit('outbox', 'add', 'Pick a logo', '--kind', 'direction', '--detail', 'd', '--option', 'a', '--option', 'b', '--recommend', 'b');");
+    const s = await run.run();
+    assert.equal(s.told[0], 'Your call: Pick a logo. The team recommends: b.');
+  } finally {
+    process.env.KIT_ROOT = tmp;
+  }
 });
 
 test('kit run stopping on the budget prints "told the owner (desktop): ..." once, the only place a headless stop shows', async () => {
@@ -549,19 +555,22 @@ test('a driver at an absolute path that does not exist: "stopped: ... not-instal
 // I-20261220-46 (b): fail, recover, fail again: the second stop is new, and rings.
 test('a stop after a recovery rings again: fail, a run that works, fail', async () => {
   const run = await import('../lib/run.mjs');
-  // the run that works logs its cycle, as a working cycle does: one that logs nothing is a quiet tick (I-84)
-  const agent = (body, exit) => {
-    const log = exit ? '' : `import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [${JSON.stringify(CLI)}, 'loop', 'log', '--note', 'worked', '--done', 'build'], { timeout: 120000 });\n`;
-    put('.fake/again.mjs', `${log}process.stdout.write(${JSON.stringify(body)});\nprocess.exit(${exit});\n`);
-    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/again.mjs')] } }));
-  };
-  agent('API Error: 402 Insufficient Balance\n', 1);
-  assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/);
-  assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
-  agent('done\n', 0);
-  assert.ok((await run.run({ retry: true })).ok, 'the owner retries (I-87): a run that works recovers');
-  agent('API Error: 402 Insufficient Balance\n', 1);
-  assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node again\.mjs failed: API Error: 402/, 'a new stop after a recovery rings again');
+  // its own project: the run that works does work (a commit), as a working cycle does; one that only claims a stage
+  // is idle (I-20261220-93), and the shared folder's earlier idle ticks would make it stuck
+  const { dir } = await newProject({ bet: true, git: true });
+  const agent = (ok) => fs.writeFileSync(path.join(dir, 'cycle.cjs'), ok ? COMMITS_WORK : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);\n");
+  process.env.KIT_ROOT = dir;
+  try {
+    agent(false);
+    assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node cycle\.cjs failed: API Error: 402/);
+    assert.deepEqual((await run.run()).told, [], 'the same stop, still on: rung once');
+    agent(true);
+    assert.ok((await run.run({ retry: true })).ok, 'the owner retries (I-87): a run that works recovers');
+    agent(false);
+    assert.match((await run.run()).told[0] || '', /^Headless runs stopped: node cycle\.cjs failed: API Error: 402/, 'a new stop after a recovery rings again');
+  } finally {
+    process.env.KIT_ROOT = tmp;
+  }
 });
 
 // I-20261220-47: the portal says what the owner must do first.
@@ -607,9 +616,13 @@ test('at #turn the items marked new come first', async () => {
 // Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
 // each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row; or with
 // `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
-async function newProject({ bet = false, overCap = !bet, interview = false } = {}) {
+/** A stub driver's body that does real work: it commits a line in the team folder (a project made with `git`). */
+const COMMITS_WORK = `const { execFileSync } = require('child_process');\nrequire('fs').appendFileSync('work.txt', 'x\\n');\nexecFileSync('git', ['add', 'work.txt'], { timeout: 30000 });\nexecFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work'], { timeout: 30000 });\nconsole.log('done');`;
+
+async function newProject({ bet = false, overCap = !bet, interview = false, git = false } = {}) {
   const { execFileSync } = await import('node:child_process');
   const dir = tempDir('kit-stuck-');
+  if (git) execFileSync('git', ['init', '-q'], { cwd: dir, timeout: 30000 });
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
@@ -624,6 +637,7 @@ async function newProject({ bet = false, overCap = !bet, interview = false } = {
     fs.writeFileSync(path.join(dir, 'product/vision.md'), '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
     kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S');
   }
+  if (git) kit('commit', '-m', 'the project');
   return { dir, kit };
 }
 
@@ -1023,6 +1037,11 @@ test('a stuck episode caused by a budget stop says to raise the budget, and ends
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
   budget(50); // the owner raises the day budget
   assert.doesNotMatch(kit('brief'), /stuck/);
+  // the cycle does work (a commit in the team's repo): a cycle that changed nothing on the same row would make the
+  // team stuck again, and that run stops non-zero (I-20261220-90)
+  kit('repo', 'new', 'app', '--kind', 'doc');
+  const app = path.join(dir, 'repos/app');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `const { execFileSync } = require('child_process');\nconst fs = require('fs');\nfs.writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\nfs.appendFileSync(${JSON.stringify(path.join(app, 'notes.md'))}, 'x\\n');\nexecFileSync('git', ['add', 'notes.md'], { cwd: ${JSON.stringify(app)}, timeout: 30000 });\nexecFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work'], { cwd: ${JSON.stringify(app)}, timeout: 30000 });\n`);
   const ok = run();
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
@@ -1156,12 +1175,19 @@ test('a silent driver (a cycle that writes no loop row) stops after 2 cycles wit
   const runs = path.join(dir, 'runs');
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n`);
   const kitRun = () => spawnSync(process.execPath, [CLI, 'run', '--cycles', '4'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
-  // each run stops at its quiet cycle, as a cycle that logged quiet stops it; the third is refused as stuck
-  for (const n of [1, 2]) {
-    const q = kitRun();
-    assert.match(q.stdout, /^stopped: the cycle was quiet: the cycle logged nothing$/m, q.stdout + q.stderr);
-    assert.equal(fs.readFileSync(runs, 'utf8').length, n);
-  }
+  // the first run stops at its quiet cycle, as a cycle that logged quiet stops it
+  const q = kitRun();
+  assert.equal(q.status, 0, q.stdout + q.stderr);
+  assert.match(q.stdout, /^stopped: the cycle was quiet: the cycle logged nothing$/m, q.stdout + q.stderr);
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 1);
+  // I-20261220-90: the second quiet cycle makes the team stuck, and rings it: that run says stuck, not quiet, and
+  // exits non-zero, as every later refusal does
+  const second = kitRun();
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 2);
+  assert.notEqual(second.status, 0, second.stdout + second.stderr);
+  assert.match(second.stdout, /^told the owner \(desktop\): The team is stuck: /m, second.stdout);
+  assert.match(second.stdout, /^stopped: the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill.*\(last cycle: the cycle logged nothing\)\. Tell the team what to do in \/ask\.$/m, second.stdout);
+  assert.doesNotMatch(second.stdout, /the cycle was quiet/, second.stdout);
   const r = kitRun();
   assert.notEqual(r.status, 0, r.stdout + r.stderr);
   assert.equal(fs.readFileSync(runs, 'utf8').length, 2, 'two cycles ran, then it stopped');
@@ -1192,12 +1218,15 @@ test('a failing driver: three kit run calls run exactly one cycle; the second an
 });
 
 // I-87, the lead's decision: an owner who topped up resumes with ./kit run --retry; cron's plain kit run keeps refusing
-const REFUSED = /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then run \.\/kit run --retry \(or log a cycle in an open session, or name another driver in team\/config\.json\)\.$/m;
+// I-89: and it names when the team tries again on its own
+const REFUSED = /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account: the team tries again on its own at \d\d:\d\d\. To try now: \.\/kit run --retry \(or log a cycle in an open session, or name another driver in team\/config\.json\)\.$/m;
+const RETRY_FAILED = /^the retry failed: headless runs stay stopped, and the owner was told before; the team tries again on its own at \d\d:\d\d$/m;
 async function failedDriver() {
   const { spawnSync } = await import('node:child_process');
-  const p = await newProject({ bet: true });
+  const p = await newProject({ bet: true, git: true });
   const runs = path.join(p.dir, 'runs');
-  const driver = (ok) => fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? "console.log('done');" : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);"}\n`);
+  // a driver that works does work (a commit), so its cycles are no quiet ticks that go stuck (I-90)
+  const driver = (ok) => fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? COMMITS_WORK : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);"}\n`);
   const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
   const count = () => (fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').length : 0);
   driver(false);
@@ -1226,7 +1255,7 @@ test('--retry on a driver that still fails: exactly one cycle, the stop stays, t
   const r = kitRun('--retry', '--cycles', '3');
   assert.notEqual(r.status, 0);
   assert.equal(count(), 2, 'exactly one probe cycle');
-  assert.match(r.stdout, /^the retry failed: headless runs stay stopped, and the owner was told before$/m, r.stdout);
+  assert.match(r.stdout, RETRY_FAILED, r.stdout);
   assert.doesNotMatch(r.stdout, /^told the owner/m, 'not rung twice');
   assert.match(kit('brief'), /Loop is stopped: node cycle\.cjs failed: API Error: 402/);
   assert.match(kitRun().stdout, REFUSED, 'plain kit run still refuses');
@@ -1239,7 +1268,7 @@ test('a failed probe with a new failure line: the stop shows the new line, and t
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(path.join(dir, 'runs'))}, 'x');\nconsole.log('API Error: 429 rate limited');\nprocess.exit(1);\n`);
   const r = kitRun('--retry');
   assert.equal(count(), 2);
-  assert.match(r.stdout, /^the retry failed: headless runs stay stopped, and the owner was told before$/m, r.stdout);
+  assert.match(r.stdout, RETRY_FAILED, r.stdout);
   assert.doesNotMatch(r.stdout, /^told the owner/m);
   assert.match(kit('brief'), /Loop is stopped: node cycle\.cjs failed: API Error: 429 rate limited\./);
   const plain = kitRun();
@@ -1267,4 +1296,133 @@ test('the help says --retry is the owner\'s one-off after a fix, not for cron', 
   const { execFileSync } = await import('node:child_process');
   const help = execFileSync(process.execPath, [CLI, 'help'], { encoding: 'utf8', timeout: 120000 });
   assert.match(help, /^ {2}kit run \[--cycles N\] \[--dry-run\] \[--budget USD\] \[--retry\] .*--retry: the owner's one-off after fixing a failed run, not for cron/m, help);
+});
+
+// I-20261220-89: one transient API error stopped unattended runs until the owner typed a command, which the owner on
+// a phone cannot. After a failed run plain kit run tries again on its own, 1h after the failure, then 2h, 4h, and
+// every 8h. Time is KIT_NOW (honoured only under the test runner): no test sleeps
+const T0 = Date.parse('2001-02-03T09:00:00Z');
+const at = (min) => new Date(T0 + min * 60000).toISOString();
+const hhmm = (min) => new Date(T0 + min * 60000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+test('a transient failure, then a driver that works: after the first backoff plain kit run resumes on its own, no owner action, no second ring; meanwhile the portal lists the stop under Waiting for you', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject({ bet: true, git: true });
+  const runs = path.join(dir, 'runs');
+  const driver = (ok) => fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? COMMITS_WORK : "console.log('API Error: 529 Overloaded');\nprocess.exit(1);"}\n`);
+  const count = () => (fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').length : 0);
+  const kitRun = (min) => spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir, KIT_NOW: at(min) } });
+  driver(false);
+  const first = kitRun(0);
+  assert.notEqual(first.status, 0);
+  assert.match(first.stdout, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: node cycle\\.cjs failed: API Error: 529 Overloaded\\. Top up or check the provider account: the team tries again on its own at ${esc(hhmm(60))}\\.`, 'm'), first.stdout);
+  const html = fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8');
+  assert.match(html, /Waiting for you \(1\)/, html);
+  assert.ok(html.includes(`Headless runs stopped after an error at ${hhmm(0)}`), html);
+  assert.ok(html.includes(`the team tries again on its own at ${hhmm(60)}`), html);
+  assert.doesNotMatch(html, /Nothing waits for you/);
+  driver(true); // the provider recovers; the owner does nothing
+  const wait = kitRun(30);
+  assert.notEqual(wait.status, 0);
+  assert.match(wait.stdout, new RegExp(`^stopped: headless runs are stopped: node cycle\\.cjs failed: API Error: 529 Overloaded\\. Top up or check the provider account: the team tries again on its own at ${esc(hhmm(60))}\\. To try now: \\./kit run --retry`, 'm'), wait.stdout);
+  assert.equal(count(), 1, 'inside the wait no cycle');
+  const back = kitRun(60);
+  assert.equal(back.status, 0, back.stdout + back.stderr);
+  assert.equal(count(), 2, 'the team tried again on its own');
+  assert.doesNotMatch(back.stdout, /^told the owner/m, 'no second ring');
+  assert.doesNotMatch(back.stdout, /stopped|retry|FAILED/, back.stdout);
+  assert.doesNotMatch(kit('brief'), /Loop is stopped|headless runs stopped/);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.kit/state/portal/index.html'), 'utf8'), /Headless runs stopped after an error/);
+  assert.equal(kitRun(70).status, 0, 'and the next plain kit run starts a cycle');
+  assert.equal(count(), 3);
+});
+
+test('a driver that keeps failing, kit run every 10 minutes for 24h: the failure and 5 probes (at 1h, 3h, 7h, 15h, 23h), 6 paid runs in all, and one ring', async () => {
+  const { dir } = await newProject({ bet: true });
+  const runs = path.join(dir, 'runs');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\nconsole.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);\n`);
+  const count = () => (fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').length : 0);
+  const run = await import('../lib/run.mjs');
+  process.env.KIT_ROOT = dir;
+  try {
+    const paid = [];
+    const rang = [];
+    for (let min = 0; min <= 24 * 60; min += 10) {
+      process.env.KIT_NOW = at(min);
+      const n = count();
+      const r = await run.run();
+      if (count() > n) paid.push(min / 60);
+      if (r.told?.length) rang.push(min / 60);
+      assert.notEqual(r.ok, true, `at ${min} min nothing worked`);
+    }
+    assert.deepEqual(paid, [0, 1, 3, 7, 15, 23], 'the failure, then probes 1h, 2h, 4h, 8h and 8h apart');
+    assert.deepEqual(rang, [0], 'the first ring stands: no probe rings again');
+  } finally {
+    process.env.KIT_ROOT = tmp;
+    delete process.env.KIT_NOW;
+  }
+});
+
+// I-20261220-93: a cycle that logs a stage it did not do was never idle, so make's claim-only stub ran 12 paid cycles
+// over 4 kit run calls on 2.9.11. Four stub drivers through kit run, as make's fixture (each prints a driver's success
+// result line), on a bet at designed: only what moved() counts is movement
+const STUB_OK = `console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'stub', total_cost_usd: 0.01 }));`;
+async function stubbed(body) {
+  const { spawnSync } = await import('node:child_process');
+  const p = await designedBet();
+  fs.mkdirSync(path.join(p.dir, 'team/design'), { recursive: true });
+  const doc = `team/design/${p.id}.md`;
+  const kitJs = `const { execFileSync } = require('child_process');\nconst fs = require('fs');\nconst kit = (...a) => execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...a], { timeout: 120000, stdio: 'ignore' });\nfs.appendFileSync(${JSON.stringify(path.join(p.dir, 'runs'))}, 'x');\nconst doc = ${JSON.stringify(doc)};\nconst id = ${JSON.stringify(p.id)};\n`;
+  fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `${kitJs}${body}\n${STUB_OK}\n`);
+  const count = () => (fs.existsSync(path.join(p.dir, 'runs')) ? fs.readFileSync(path.join(p.dir, 'runs'), 'utf8').length : 0);
+  // four calls of kit run --cycles 3, as make ran the fixture
+  const calls = [1, 2, 3, 4].map(() => {
+    const before = count();
+    const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '3'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
+    return { ...r, cycles: count() - before };
+  });
+  return { ...p, calls, count };
+}
+const STUCK_RUN = /^stopped: the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d designed: Split a bill/m;
+
+test('stub: each cycle commits a line to the bet\'s own design doc and logs nothing: never stuck', async () => {
+  const { kit, calls, count } = await stubbed("fs.appendFileSync(doc, `a real line ${Date.now()} ${Math.random()}\\n`);\nkit('commit', '-m', `${id}: the design`);");
+  for (const [i, c] of calls.entries()) {
+    assert.equal(c.status, 0, `call ${i + 1}: ${c.stdout}${c.stderr}`);
+    assert.doesNotMatch(c.stdout, /stuck/, `call ${i + 1}: ${c.stdout}`);
+  }
+  assert.equal(count(), 4, 'one cycle a call, each stopped at its quiet tick');
+  assert.doesNotMatch(kit('brief'), stuckOnDesigned);
+});
+
+test('stub: each cycle edits the bet\'s design doc, never commits, logs nothing: stuck after 2 idle cycles', async () => {
+  const { kit, calls, count } = await stubbed("fs.appendFileSync(doc, `an edit ${Date.now()} ${Math.random()}\\n`);");
+  assert.equal(count(), 2, 'two cycles, then the stop');
+  const stuck = calls.findIndex((c) => STUCK_RUN.test(c.stdout));
+  assert.equal(stuck, 1, calls.map((c) => c.stdout).join('\n---\n'));
+  assert.notEqual(calls[1].status, 0);
+  for (const c of calls.slice(2)) assert.equal(c.cycles, 0, c.stdout);
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+test('stub: each cycle changes nothing and logs --done design: stuck after 2 cycles (I-20261220-93)', async () => {
+  const { kit, calls, count } = await stubbed("kit('loop', 'log', '--note', `${id}: worked on the design`, '--done', 'design', '--next', `/design ${id}`);");
+  assert.equal(calls[0].cycles, 2, calls[0].stdout);
+  assert.notEqual(calls[0].status, 0, calls[0].stdout);
+  assert.match(calls[0].stdout, STUCK_RUN, calls[0].stdout);
+  for (const c of calls.slice(1)) {
+    assert.equal(c.cycles, 0, c.stdout);
+    assert.notEqual(c.status, 0);
+  }
+  assert.equal(count(), 2, 'two paid cycles in all, not 12');
+  assert.match(kit('brief'), stuckOnDesigned);
+});
+
+test('the known trap (B-20261220-19): each cycle commits a one-line flip of the bet\'s design doc and logs nothing: not stuck today', async () => {
+  const { kit, calls, count } = await stubbed("const t = fs.existsSync(doc) ? fs.readFileSync(doc, 'utf8') : '# design\\nstate: a\\n';\nfs.writeFileSync(doc, t.includes('state: a') ? t.replace('state: a', 'state: b') : t.replace('state: b', 'state: a'));\nkit('commit', '-m', `${id}: design`);");
+  const trap = 'a one-byte churn commit still counts as movement; when this starts failing, the trap is closed (B-20261220-19) and this test should flip to expect stuck';
+  for (const c of calls) assert.doesNotMatch(c.stdout, /stuck/, `${trap}\n${c.stdout}`);
+  assert.equal(count(), 4, trap);
+  assert.doesNotMatch(kit('brief'), stuckOnDesigned, trap);
 });

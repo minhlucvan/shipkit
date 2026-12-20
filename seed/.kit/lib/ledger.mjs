@@ -107,7 +107,9 @@ export function logCycle({ note, done = [], next = '', loop = 'make', top, mark,
  * today's spend (I-20261220-79): that is the owner's word, as no agent can write the file (the guard refuses it, and
  * a cycle has no Edit on it). A raise ends no other episode. */
 export function stuck({ loop: only, rows } = {}) {
-  const idle = (c) => c.moved !== true && (c.done || []).every((d) => ['quiet', 'stopped'].includes(d));
+  // a tick that claims a stage is idle too when its mark shows nothing moved (I-20261220-93: a stub that logged
+  // --done design and changed nothing ran 12 paid cycles); one with no mark is taken at its word
+  const idle = (c) => c.moved !== true && ((c.done || []).every((d) => ['quiet', 'stopped'].includes(d)) || Boolean(c.mark));
   const work = (c) => c.top && c.top.p <= 2 && !c.top.waits && !['budget', 'protected', 'winddown', 'quiet'].includes(c.top.kind);
   const owner = (by) => /^owner \(/.test(by || '');
   let ended = {};

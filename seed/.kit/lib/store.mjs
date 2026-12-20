@@ -23,6 +23,13 @@ export const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
  * starts inherits it. A real shell never has it, so a test switch below never reaches a real run. */
 export const underTest = () => Boolean(process.env.NODE_TEST_CONTEXT);
 
+/** The time now, for what waits on the clock (a failed run's next try). Under a test, KIT_NOW (an ISO time) when set:
+ * a test moves the clock and never sleeps; a real run ignores it. */
+export const clock = () => (underTest() && process.env.KIT_NOW ? new Date(process.env.KIT_NOW) : new Date());
+
+/** A time as the owner reads it on the portal and the phone: HH:MM, local. */
+export const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
 /** Local calendar date as YYYY-MM-DD. Under a test, today is KIT_TODAY when set (a test pins its day, so state it
  * adds up across steps, like the day's spend, cannot cross a real midnight); a real run ignores it. A given date is
  * always that date. */

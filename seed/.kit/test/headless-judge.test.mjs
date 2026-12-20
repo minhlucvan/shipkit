@@ -104,7 +104,7 @@ test('(iii) a judge that fails is told as a failed run: headless runs stop, the 
   assert.notEqual(r.status, 0, out);
   assert.match(out, new RegExp(`^stopped: the product judge failed on ${id}: Chrome would not start; no verdict$`, 'm'));
   // review 952934b5b2f9221c: the stop names the judge, not the cycle's driver
-  assert.match(out, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: the product judge failed on ${id}: Chrome would not start; no verdict\\. Look at the last run's output, then start headless runs again\\.`, 'm'));
+  assert.match(out, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: the product judge failed on ${id}: Chrome would not start; no verdict\\. Look at the last run's output: the team tries again on its own at \\d\\d:\\d\\d\\.`, 'm'));
   assert.doesNotMatch(out, /cycle\.cjs failed/);
   assert.equal(verdicts(dir, 'product').length, 0);
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
@@ -210,6 +210,9 @@ test('after a failed round, a commit of only the loop log is no rework: the row 
   kit('commit', '-m', 'the loop log');
   assert.equal(top().kind, 'quality');
   assert.equal(top().judge, undefined, `no rework, no round: ${JSON.stringify(top())}`);
+  // the cycle does work (a team-folder commit, not in repos/): after the quiet tick above, a cycle that changed
+  // nothing would make the team stuck, and that run now stops non-zero (I-20261220-90)
+  fs.appendFileSync(path.join(dir, 'cycle.cjs'), `const { execFileSync } = require('child_process');\nrequire('fs').writeFileSync('notes.md', 'read the findings\\n');\nexecFileSync('git', ['add', 'notes.md'], { timeout: 30000 });\nexecFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'notes'], { timeout: 30000 });\n`);
   const r = kitRun(dir);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
@@ -278,7 +281,7 @@ test('a failing product judge: three plain kit run calls book exactly one round;
   for (const n of [1, 2, 3]) {
     const r = kitRun(dir, [], { FAKE_JUDGE: 'fail-exit' });
     assert.notEqual(r.status, 0, `call ${n}`);
-    if (n > 1) assert.match(r.stdout, new RegExp(`^stopped: headless runs are stopped: the product judge failed on ${id}: Chrome would not start; no verdict\\. Look at the last run's output, then run \\./kit run --retry \\(or log a cycle in an open session, or name another driver in team/config\\.json\\)\\.$`, 'm'), `call ${n}: ${r.stdout}`);
+    if (n > 1) assert.match(r.stdout, new RegExp(`^stopped: headless runs are stopped: the product judge failed on ${id}: Chrome would not start; no verdict\\. Look at the last run's output: the team tries again on its own at \\d\\d:\\d\\d\\. To try now: \\./kit run --retry \\(or log a cycle in an open session, or name another driver in team/config\\.json\\)\\.$`, 'm'), `call ${n}: ${r.stdout}`);
   }
   assert.equal(rounds(), 1, 'one round booked');
   assert.ok(!fs.existsSync(path.join(dir, 'ran')), 'and no cycle');
@@ -286,4 +289,29 @@ test('a failing product judge: three plain kit run calls book exactly one round;
   assert.equal(retry.status, 0, retry.stdout + retry.stderr);
   assert.match(retry.stdout, new RegExp(`^judged ${id} in its own process \\(product: pass\\)`, 'm'));
   assert.equal(rounds(), 2, '--retry judged once more');
+});
+
+// I-20261220-89: the judge path follows the same backoff as a cycle: plain kit run judges again on its own 1h after
+// the failure, then 2h later, with no --retry and no second ring. KIT_NOW is the clock (only under the test runner)
+test('a failing product judge: plain kit run judges again on its own after 1h, then 2h later; a judge that works then records', () => {
+  const { dir, id } = reviewedProject();
+  const T0 = Date.parse('2001-02-03T09:00:00Z');
+  const at = (min) => ({ KIT_NOW: new Date(T0 + min * 60000).toISOString() });
+  const hhmm = (min) => new Date(T0 + min * 60000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const rounds = () => (fs.existsSync(path.join(dir, '.kit/state/fake-rounds')) ? fs.readFileSync(path.join(dir, '.kit/state/fake-rounds'), 'utf8').length : 0);
+  const fail = { FAKE_JUDGE: 'fail-exit' };
+  assert.notEqual(kitRun(dir, [], { ...fail, ...at(0) }).status, 0);
+  const wait = kitRun(dir, [], { ...fail, ...at(50) });
+  assert.match(wait.stdout, new RegExp(`the team tries again on its own at ${hhmm(60)}\\. To try now`), wait.stdout);
+  assert.equal(rounds(), 1, 'inside the wait no round');
+  const probe = kitRun(dir, [], { ...fail, ...at(60) });
+  assert.equal(rounds(), 2, 'the team judged again on its own');
+  assert.match(probe.stdout, new RegExp(`^the retry failed: headless runs stay stopped, and the owner was told before; the team tries again on its own at ${hhmm(180)}$`, 'm'), probe.stdout);
+  assert.doesNotMatch(probe.stdout, /^told the owner/m, 'no second ring');
+  kitRun(dir, [], { ...fail, ...at(170) });
+  assert.equal(rounds(), 2, 'the next wait is 2h');
+  const back = kitRun(dir, [], at(180));
+  assert.equal(back.status, 0, back.stdout + back.stderr);
+  assert.equal(rounds(), 3);
+  assert.match(back.stdout, new RegExp(`^judged ${id} in its own process \\(product: pass\\)`, 'm'));
 });
