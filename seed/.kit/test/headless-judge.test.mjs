@@ -168,10 +168,39 @@ function failedOnce() {
   return { ...p, rework, top };
 }
 
-test('a failed round, then a rework commit: kit run judges round 2 on the reworked build and records it, no cycle', () => {
+// review 4f4b493662d9c3cc: the team folder's head is in the code state, and `kit commit` stages the loop log, so every
+// cycle ending in a commit looked like a rework and kit run paid for a product round on an unchanged product
+test('after a failed round, a commit of only the loop log is no rework: the row stays untagged and kit run starts a cycle', () => {
+  const { dir, kit, top } = failedOnce();
+  kit('loop', 'log', '--note', 'read the player\'s findings', '--done', 'quiet');
+  kit('commit', '-m', 'the loop log');
+  assert.equal(top().kind, 'quality');
+  assert.equal(top().judge, undefined, `no rework, no round: ${JSON.stringify(top())}`);
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
+  assert.equal(verdicts(dir, 'product').length, 1, 'no second product round');
+});
+
+test('a rework commit with no code pass on it: make\'s row is the code review, not a product round', () => {
   const { dir, id, rework, top } = failedOnce();
   rework(1);
-  assert.equal(top().judge, id, `the reworked build is judged next: ${JSON.stringify(top())}`);
+  const row = top();
+  assert.equal(row.judge, undefined, JSON.stringify(row));
+  assert.match(row.what, new RegExp(`^${id} plays below the bar: .*\\(bar 8\\); reworked since that round: the code review first$`));
+  assert.equal(row.cmd, `./kit judge run ${id} --kind code (the reviewer reads the rework; then kit run plays it)`);
+  const r = kitRun(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started, to run the code review');
+  assert.equal(verdicts(dir, 'product').length, 1);
+});
+
+test('a failed round, a rework commit and a code pass on it: kit run judges round 2 on the reworked build and records it, no cycle', () => {
+  const { dir, kit, id, rework, top } = failedOnce();
+  rework(1);
+  kit('judge', 'run', id, '--kind', 'code');
+  assert.equal(top().judge, id, `the reworked, reviewed build is judged next: ${JSON.stringify(top())}`);
+  assert.match(top().what, /; reworked since that round: play it again$/);
   const r = kitRun(dir);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, new RegExp(`^judged ${id} in its own process \\(product: pass\\)`, 'm'));
@@ -200,6 +229,9 @@ test('below the bar with the rework done: no new bet, opportunities pack or week
   assert.equal(top().judge, undefined);
   assert.deepEqual(rows().filter(starts).map((r) => r.kind).sort(), ['bet', 'propose', 'weekly']);
   rework(1);
-  assert.equal(top().judge, id);
+  assert.match(top().what, new RegExp(`^${id} plays below the bar: .*reworked since that round`));
   assert.deepEqual(rows().filter(starts), [], 'finish one before starting the next');
+  kit('judge', 'run', id, '--kind', 'code');
+  assert.equal(top().judge, id);
+  assert.deepEqual(rows().filter(starts), [], 'nor while its round waits');
 });
