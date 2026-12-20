@@ -2,6 +2,18 @@
 
 Each release names what a project gets from `node shipkit.mjs --update`. Newest first.
 
+## 2.9.11 (2026-12-20)
+
+- **A failed run stops costing you on every call.** When a headless run fails (an empty provider balance, a judge
+  that fails to run), `kit run` starts nothing more, from cron or by hand, until you fix it and run
+  `./kit run --retry` once. If the retry fails too, nothing more runs and you aren't told twice. `--retry` is your
+  one-off after a fix; don't put it in cron.
+- **A loop that logs nothing goes stuck.** A cycle that ends without logging counts as an idle one, so a silent
+  driver stops after two cycles instead of spending every cycle you gave it.
+- **Writing a design is progress.** A cycle that commits its bet's own research or design doc is no longer counted as
+  stuck. Uncommitted edits, and inbox or bet shuffling, still are.
+- `./kit -h` prints the help, and `./kit role` says when no session in the folder has a role.
+
 ## 2.9.10 (2026-12-20)
 
 - **A failed product round gets played again after the rework, with no session open.** Once the team has changed
