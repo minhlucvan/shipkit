@@ -1142,3 +1142,20 @@ test('a bet at designed: two cycles of only inbox churn on it still go stuck', a
   }
   assert.match(kit('brief'), stuckOnDesigned);
 });
+
+// I-20261220-84: play's silent driver ran 4 paid quiet cycles with no stop, because a cycle that logs no row is not
+// counted. kit run logs it as a quiet tick on the top row, and it counts toward stuck
+test('a silent driver (a cycle that writes no loop row) stops after 2 cycles with the stuck refusal', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir, kit } = await newProject({ bet: true });
+  const runs = path.join(dir, 'runs');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n`);
+  const r = spawnSync(process.execPath, [CLI, 'run', '--cycles', '4'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 2, 'two cycles ran, then it stopped');
+  assert.match(r.stdout, /^stopped: the team is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill.*\(last cycle: the cycle logged nothing\)\. Tell the team what to do in \/ask\.$/m, r.stdout);
+  const ticks = fs.readFileSync(path.join(dir, 'team/ledger/loop.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(ticks.map((t) => [t.loop, t.note, t.done]), [['make', 'the cycle logged nothing', ['quiet']], ['make', 'the cycle logged nothing', ['quiet']]]);
+  assert.match(ticks[0].top.what, /idea: Split a bill/);
+  assert.match(kit('brief'), stuckOnBet);
+});
