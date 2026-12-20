@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,16 +18,32 @@ function app(dir) {
   const file = rules.find((f) => JSON.parse(fs.readFileSync(f, 'utf8')).app?.url);
   return { file, url: JSON.parse(fs.readFileSync(file, 'utf8')).app.url };
 }
-/** A new project, ready for `kit check` (which plays its app in `kit replay`). Returns the url shipkit gave the app. */
-function project(dir, ...args) {
+/** A port nothing listens on now: the OS picks it, we let it go. */
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const srv = net.createServer().once('error', reject);
+    srv.listen(0, () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+/** A new project, ready for `kit check` (which plays its app in `kit replay`). Its app's port is hashed from the
+ * folder's path, and this machine may already run something there (another team's app, a bench): so its rules get
+ * a free port, committed like any rules change. Returns the url shipkit gave the app. */
+async function project(dir, ...args) {
   shipkit(dir, ...args);
-  return app(dir).url;
+  const { file, url } = app(dir);
+  const rules = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, `${JSON.stringify({ ...rules, app: { ...rules.app, url: url.replace(/:\d+$/, `:${await freePort()}`) } }, null, 2)}\n`);
+  execFileSync('git', ['add', path.relative(dir, file)], { cwd: dir });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'test: the app on a free port'], { cwd: dir });
+  return url;
 }
 
 for (const pack of ['node', 'python']) {
-  test(`a new ${pack} team folder starts green: its code repo committed apart, the guard and the vault in place`, () => {
+  test(`a new ${pack} team folder starts green: its code repo committed apart, the guard and the vault in place`, async () => {
     const dir = path.join(tmp(), 'app');
-    const url = project(dir, '--name', 'app', '--pack', pack);
+    const url = await project(dir, '--name', 'app', '--pack', pack);
     const r = kit(dir, 'check');
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(execFileSync('git', ['log', '--oneline'], { cwd: dir, encoding: 'utf8' }), /the team folder, from shipkit/);
@@ -88,9 +105,9 @@ test('adopt makes a team folder beside a repo and links it without changing it',
   assert.match(kit(team, 'agenda').stdout, /learn legacy/);
 });
 
-test('update replaces the kit, anchors old deny rules, removes retired files, and reports the versions', () => {
+test('update replaces the kit, anchors old deny rules, removes retired files, and reports the versions', async () => {
   const dir = path.join(tmp(), 'up');
-  project(dir, '--name', 'up', '--pack', 'node');
+  await project(dir, '--name', 'up', '--pack', 'node');
   fs.writeFileSync(path.join(dir, '.kit/lib/retired.mjs'), '');
   const cfg = path.join(dir, 'team/config.json');
   fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), kitVersion: '0.0.1' }));
@@ -130,7 +147,6 @@ test('no file of the kit is ignored by git, in this repo or by a global gitignor
 });
 
 test('kit check in a test project is green while something else holds the port its app hashes to (I-20)', async () => {
-  const net = await import('node:net');
   const dir = path.join(tmp(), 'held');
   shipkit(dir, '--name', 'held', '--pack', 'node');
   // a server this machine already runs (another team's app, a bench) on the very port this project hashes to
@@ -138,7 +154,7 @@ test('kit check in a test project is green while something else holds the port i
   await new Promise((r) => held.once('listening', r));
   try {
     fs.rmSync(dir, { recursive: true, force: true });
-    project(dir, '--name', 'held', '--pack', 'node');
+    await project(dir, '--name', 'held', '--pack', 'node');
     const r = spawnSync(path.join(dir, 'kit'), ['check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
   } finally {
