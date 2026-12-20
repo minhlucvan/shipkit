@@ -974,6 +974,18 @@ test('after a budget stop and a raised budget, the agenda and the cycle prompt s
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
 });
 
+test('an ordinary cost note is no budget stop: no stale-stop flag', async () => {
+  const { kit } = await newProject({ bet: true });
+  for (const [note, next] of [
+    ['Researched the split bet: spent $3 of $45 estimated.', 'Design the split screen; daily budget $5, plenty left.'],
+    ['Built the rounding. The budget is fine.', 'Next: the totals screen, then the review.'],
+    ['Scored the bet: cost $12 for the day so far.', 'Tomorrow is the review; the next day the judge.'],
+  ]) {
+    kit('loop', 'log', '--note', note, '--done', 'research', '--next', next);
+    assert.doesNotMatch(kit('agenda'), /stopped for budget/, `${note} / ${next}`);
+  }
+});
+
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-noagenda-'));
