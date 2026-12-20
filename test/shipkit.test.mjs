@@ -11,11 +11,22 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shipkit = (...a) => execFileSync('node', [path.join(REPO, 'shipkit.mjs'), ...a], { encoding: 'utf8' });
 const kit = (dir, ...a) => spawnSync(path.join(dir, 'kit'), a, { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'shipkit-'));
+/** The rules file of a project's app (the repo whose rules have an app url), and that url. */
+function app(dir) {
+  const rules = fs.readdirSync(path.join(dir, 'team/rules')).filter((f) => f.endsWith('.json')).map((f) => path.join(dir, 'team/rules', f));
+  const file = rules.find((f) => JSON.parse(fs.readFileSync(f, 'utf8')).app?.url);
+  return { file, url: JSON.parse(fs.readFileSync(file, 'utf8')).app.url };
+}
+/** A new project, ready for `kit check` (which plays its app in `kit replay`). Returns the url shipkit gave the app. */
+function project(dir, ...args) {
+  shipkit(dir, ...args);
+  return app(dir).url;
+}
 
 for (const pack of ['node', 'python']) {
   test(`a new ${pack} team folder starts green: its code repo committed apart, the guard and the vault in place`, () => {
     const dir = path.join(tmp(), 'app');
-    shipkit(dir, '--name', 'app', '--pack', pack);
+    const url = project(dir, '--name', 'app', '--pack', pack);
     const r = kit(dir, 'check');
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(execFileSync('git', ['log', '--oneline'], { cwd: dir, encoding: 'utf8' }), /the team folder, from shipkit/);
@@ -28,7 +39,6 @@ for (const pack of ['node', 'python']) {
     const s = JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8'));
     assert.ok(JSON.stringify(s.hooks).includes('.kit/hooks/guard.mjs'));
     assert.ok(s.permissions.deny.every((x) => /^\w+\(\//.test(x)), 'every deny rule is anchored to the team folder');
-    const url = JSON.parse(fs.readFileSync(path.join(dir, 'team/rules/app.json'), 'utf8')).app.url;
     assert.match(url, /^http:\/\/localhost:(5[1-8]\d\d)$/, 'the app has this project\'s own port, not a shared default');
     assert.ok(fs.existsSync(path.join(dir, 'team/knowledge/00 Index.md')));
     assert.ok(!fs.readFileSync(path.join(dir, '.kit/lib/vault.mjs'), 'utf8').includes("'App'"), 'kit code is copied verbatim');
@@ -80,7 +90,7 @@ test('adopt makes a team folder beside a repo and links it without changing it',
 
 test('update replaces the kit, anchors old deny rules, removes retired files, and reports the versions', () => {
   const dir = path.join(tmp(), 'up');
-  shipkit(dir, '--name', 'up', '--pack', 'node');
+  project(dir, '--name', 'up', '--pack', 'node');
   fs.writeFileSync(path.join(dir, '.kit/lib/retired.mjs'), '');
   const cfg = path.join(dir, 'team/config.json');
   fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), kitVersion: '0.0.1' }));
@@ -117,4 +127,21 @@ test('no file of the kit is ignored by git, in this repo or by a global gitignor
   const root = REPO;
   const files = execFileSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--', 'seed', 'packs'], { cwd: root, encoding: 'utf8' }).split('\n').filter((f) => f && !/node_modules|\.DS_Store|__pycache__/.test(f));
   assert.deepEqual(files, [], 'these kit files would never reach GitHub');
+});
+
+test('kit check in a test project is green while something else holds the port its app hashes to (I-20)', async () => {
+  const net = await import('node:net');
+  const dir = path.join(tmp(), 'held');
+  shipkit(dir, '--name', 'held', '--pack', 'node');
+  // a server this machine already runs (another team's app, a bench) on the very port this project hashes to
+  const held = net.createServer().listen(Number(new URL(app(dir).url).port));
+  await new Promise((r) => held.once('listening', r));
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+    project(dir, '--name', 'held', '--pack', 'node');
+    const r = spawnSync(path.join(dir, 'kit'), ['check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: '' } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  } finally {
+    held.close();
+  }
 });
