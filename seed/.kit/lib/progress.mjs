@@ -4,7 +4,7 @@
 // bet or an inbox entry is not a move (an agent writing one is not progress, I-20261220-58). Nor is what the loop
 // files and closes itself while it is not moving (review 952934b5b2f9221c): an agent's inbox item, outbox item or
 // bet that did not exist yet when the loop stopped moving, then closed, withdrawn or dropped, never counts. One that
-// existed then, one the owner filed, or one the owner decided, does. Ids, not times: the kit's clock is in seconds.
+// existed then, one the owner filed (with the owner's proof), or one the owner decided, does. Ids, not times: the kit's clock is in seconds.
 import * as bets from './bets.mjs';
 import { KIT_STATE } from './commit.mjs';
 import * as inbox from './inbox.mjs';
@@ -41,7 +41,8 @@ export function moved(a, b, base = a) {
   const known = new Set([...(base?.open || []), ...Object.keys(base?.stages || {})]);
   const counts = (id) => {
     const r = rows.get(id) || {};
-    return known.has(id) || (r.source && r.source !== 'agent') || Boolean(r.decidedBy);
+    // the owner's only with the owner's proof, as ledger.stuck reads it: a --source label is the agent's to write
+    return known.has(id) || (Boolean(r.ownerQuote) && /^owner \(/.test(r.by || '')) || Boolean(r.decidedBy);
   };
   if (Object.entries(a.stages || {}).some(([id, s]) => b.stages[id] && b.stages[id] !== s && (b.stages[id] !== 'dropped' || counts(id)))) return true;
   if (b.verdicts !== a.verdicts) return true;
