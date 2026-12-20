@@ -449,3 +449,57 @@ test('the day is pinned: the ledger, the budget stop and a kit subprocess all us
   const outside = execFileSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)}).then((m) => process.stdout.write(m.localDate()))`], { encoding: 'utf8', env: real });
   assert.equal(outside, new Date().toLocaleDateString('sv-SE'), 'a process outside the test runner ignores KIT_TODAY: a real run books to the real day');
 });
+
+// I-20261220-45: two cycles in a row that could not move the same work: the team is stuck, and the owner is told.
+test('two cycles in a row that could not move the same work: kit run stops, rings "The team is stuck" once, #banner, brief says stuck', async () => {
+  const run = await import('../lib/run.mjs');
+  const brief = await import('../lib/brief.mjs');
+  const packs = await import('../lib/packs.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  put('.fake/cycle.cjs', `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, '.fake/ran'))}, 'yes');\n`);
+  put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(tmp, '.fake/cycle.cjs')] } }));
+  const top = { p: 1, kind: 'kickoff', what: 'B-20261220-01 cannot advance: the kickoff reads as rework', cmd: './kit bet advance B-20261220-01' };
+  ledger.logCycle({ note: 'Re-ran ./kit kickoff: sign-off still reads rework. Nothing changed.', done: [], top });
+  assert.deepEqual(packs.refresh(), [], 'one cycle that could not move is not stuck yet');
+  ledger.logCycle({ note: 'Re-checked: the kit still reads the kickoff as rework. No work-around tried.', done: ['quiet'], top });
+  const told = packs.refresh();
+  const said = 'The team is stuck: 2 cycles in a row could not move "B-20261220-01 cannot advance: the kickoff reads as rework" (last cycle: Re-checked: the kit still reads the kickoff as rework.). Tell the team what to do in /ask.';
+  assert.equal(told[0], said);
+  assert.match(told[1], /\(lands on #banner\)$/);
+  const html = fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8');
+  assert.match(html, /<div class="card stop" id="banner"><b>The team is stuck:<\/b> 2 cycles in a row could not move/);
+  assert.doesNotMatch(html, /the team is working/);
+  const text = brief.render(brief.build());
+  assert.match(text, /Loop is stuck: 2 cycles in a row could not move "B-20261220-01 cannot advance: the kickoff reads as rework"/);
+  assert.doesNotMatch(text, /Loop is on/);
+  const r = await run.run();
+  assert.equal(r.ran, false);
+  assert.match(r.reason, /^the team is stuck: 2 cycles in a row could not move/);
+  assert.ok(!fs.existsSync(path.join(tmp, '.fake/ran')), 'no cycle is paid for while the team is stuck');
+  assert.deepEqual(r.told, [], 'it rang once');
+  ledger.logCycle({ note: 'The owner said: approve it again. Advanced B-20261220-01.', done: ['build'], top });
+  assert.doesNotMatch(brief.render(brief.build()), /Loop is stuck/, 'a cycle that moved clears it');
+  assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /The team is stuck/);
+});
+
+test('a cycle waiting on the owner, or on different work each time, is not stuck', async () => {
+  const brief = await import('../lib/brief.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  const wait = { p: 1, kind: 'kickoff', what: "kickoff: waiting for the owner's interview", cmd: 'log the cycle as quiet: "waiting for the owner\'s interview (/ask kickoff)"' };
+  ledger.logCycle({ note: 'waiting for the interview', done: ['quiet'], top: wait });
+  ledger.logCycle({ note: 'waiting for the interview', done: ['quiet'], top: wait });
+  assert.doesNotMatch(brief.render(brief.build()), /stuck/);
+  ledger.logCycle({ note: 'blocked on a', done: [], top: { p: 2, kind: 'build', what: 'a', cmd: '/build a' } });
+  ledger.logCycle({ note: 'blocked on b', done: [], top: { p: 2, kind: 'build', what: 'b', cmd: '/build b' } });
+  assert.doesNotMatch(brief.render(brief.build()), /stuck/);
+});
+
+test('kit loop log records the agenda top the cycle ended on', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const agenda = await import('../lib/agenda.mjs');
+  const ledger = await import('../lib/ledger.mjs');
+  execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'looked', '--done', 'quiet'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: tmp } });
+  const top = agenda.build({ loop: 'make' }).rows[0];
+  assert.equal(ledger.recent(1)[0].top?.what, top.what);
+});
+
