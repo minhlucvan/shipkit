@@ -774,6 +774,32 @@ test('two loops stuck: make\'s top changes, so make ends and lead stays stuck; t
   assert.equal(ledger.stuck(), null);
 }, { loops: ['make', 'lead'] }));
 
+// I-20261220-67: a typo must not pay for a cycle. Usage, non-zero, before any model starts.
+test('kit run with an unknown flag, a stray word, or a --cycles that is not a whole number: the usage, exit non-zero, no cycle', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir } = await newProject({ overCap: false });
+  for (const args of [['--cycle', '3'], ['--driver', '/no/such/claude'], ['--cycles', 'abc'], ['--cycles'], ['--cycles', '2.5'], ['--budget', 'lots'], ['now']]) {
+    const r = spawnSync(process.execPath, [CLI, 'run', ...args], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+    const out = r.stdout + r.stderr;
+    assert.notEqual(r.status, 0, `${args.join(' ')}: ${out}`);
+    assert.match(out, /^usage: \.\/kit run \[--cycles N\] \[--dry-run\] \[--budget USD\]/m, `${args.join(' ')}: ${out}`);
+    assert.ok(!fs.existsSync(path.join(dir, 'ran')), `${args.join(' ')}: no cycle started`);
+    assert.ok(!fs.existsSync(path.join(dir, 'team/ledger/cost.jsonl')), `${args.join(' ')}: nothing booked`);
+  }
+  const named = spawnSync(process.execPath, [CLI, 'run', '--cycle', '3'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  assert.match(named.stdout + named.stderr, /^unknown flag --cycle$/m);
+});
+
+test('kit run --help prints the usage and exits 0, with no cycle', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir } = await newProject({ overCap: false });
+  const r = spawnSync(process.execPath, [CLI, 'run', '--help'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^usage: \.\/kit run \[--cycles N\] \[--dry-run\] \[--budget USD\]/m);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+  assert.ok(!fs.existsSync(path.join(dir, 'team/ledger/cost.jsonl')));
+});
+
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-noagenda-'));
