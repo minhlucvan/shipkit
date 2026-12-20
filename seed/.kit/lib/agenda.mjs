@@ -61,21 +61,25 @@ export function build({ loop = '' } = {}) {
   for (const b of bets.all().filter((x) => bets.IN_PROGRESS.includes(x.stage))) {
     // the play loop's work: a round on every build that changed since the last one
     const played = judge.latest(b.id, 'product');
-    const head = judge.codeState();
+    // the work changed since its last round: not a commit of the kit's own record (review 4f4b493662d9c3cc)
+    const changed = Boolean(played?.head) && judge.changedSince(played.head);
     const paused = judge.paused(b.id);
     // `judge`: a product round kit run starts itself between cycles (B-20261220-18)
     if (paused) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: round ${paused.token} was interrupted on this build`, why: 'finish it rather than play it again from the start', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product (resumes it: the brief says what is saved)` });
-    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });
+    else if (apps().length && (!played || changed)) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });
     const r = judge.rounds(b.id);
     const last = r.rounds.at(-1);
     if (r.stuck) rows.push({ p: 1, kind: 'quality', what: `${b.id} quality is stuck: three play rounds and ${last.weakest} is still ${last.min} (bar ${r.bar})`, why: 'polishing the same approach again will not lift it', cmd: `change the approach for ${last.weakest} (stack, art, design), or ask the owner for a direction: ./kit judge rounds ${b.id}` });
     else if (last && last.verdict !== 'pass') {
       const below = `${b.id} plays below the bar: ${Object.entries(last.scores).filter(([, v]) => v < r.bar).map(([k, v]) => `${k} ${v}`).join(', ')} (bar ${r.bar})`;
-      // I-20261220-80: once the build changed since the failed round the rework is done, and the next thing is a
-      // round on it (kit run judges a row tagged `judge`); on the same build, make reworks
-      if (played?.head && played.head !== head && (b.stage === 'reviewed' || apps().length)) {
+      // I-20261220-80: once the work changed since the failed round the rework is done. Code review, then product:
+      // the reviewer reads the rework (a cycle runs it), and only with its pass on this build is the row tagged for
+      // the round kit run plays itself. On the same work, make reworks
+      if (changed && (b.stage === 'reviewed' || apps().length)) {
         reworked = true;
-        rows.push({ p: 2, kind: 'quality', judge: b.id, what: `${below}; reworked since that round: play it again`, why: 'the build changed since the failed round: a round on it says whether the rework lifted it', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge run ${b.id} --kind product (a round on the reworked build)` });
+        const code = judge.latest(b.id, 'code');
+        if (code?.verdict === 'pass' && code.head && !judge.changedSince(code.head)) rows.push({ p: 2, kind: 'quality', judge: b.id, what: `${below}; reworked since that round: play it again`, why: 'the build changed since the failed round and the reviewer passed it: a round on it says whether the rework lifted it', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge run ${b.id} --kind product (a round on the reworked build)` });
+        else rows.push({ p: 2, kind: 'quality', what: `${below}; reworked since that round: the code review first`, why: 'code review, then product: the reworked build is read before it is played', cmd: `./kit judge run ${b.id} --kind code (the reviewer reads the rework; then kit run plays it)` });
       } else rows.push({ p: 2, kind: 'quality', what: below, why: 'the play loop scored it; the owner only sees work at the bar', cmd: `/build ${b.id}: fix what the player listed, worst first (./kit judge list ${b.id}), then play it again` });
     }
   }
@@ -84,7 +88,9 @@ export function build({ loop = '' } = {}) {
   for (const b of bets.all().filter((x) => x.stage === 'reviewed')) {
     const row = rows.find((r) => r.kind === 'bet' && r.what.startsWith(`${b.id} reviewed:`));
     const v = judge.latest(b.id, 'product');
-    if (row && (!v || (v.head && v.head !== judge.codeState()))) row.judge = b.id;
+    // after a failed round the quality row leads (rework, code review, then a round); a commit of the kit's own
+    // record is no new build (review 4f4b493662d9c3cc)
+    if (row && (!v || (v.verdict === 'pass' && v.head && judge.changedSince(v.head)))) row.judge = b.id;
     else if (row) row.cmd = `./kit bet advance ${b.id} (its product verdict is in on this build; a fail goes back with ./kit bet rework)`;
   }
   const since = ledger.daysSinceDone('weekly');
