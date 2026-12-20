@@ -93,7 +93,7 @@ const HELP = `kit: the project's autonomous team kit
   kit skill|agent adopt NAME --from FILE        install a skill or specialist the team wrote elsewhere (.claude/ is guarded)
   kit tool [NAME ARGS...]                     list the project's tools, or run team/tools/NAME.mjs|.py
   kit friction [--json]                       the folder against its caps (exit 1 when over)
-  kit run [--cycles N] [--dry-run] [--budget USD] [--retry]   unattended cycles (each billed and logged) until nothing is left to do`;
+  kit run [--cycles N] [--dry-run] [--budget USD] [--retry]   unattended cycles (each billed and logged) until nothing is left to do; --retry: the owner's one-off after fixing a failed run, not for cron`;
 
 const BOOL = new Set(['notify', 'fresh', 'json', 'all', 'dryRun', 'viaChat', 'human', 'static', 'ratchet', 'adopt', 'help', 'scorecard', 'render', 'mjs', 'retry']);
 

@@ -148,7 +148,7 @@ async function told() {
  * the owner was told of before (stuck rings at the cycle's own loop log) says so, never the told line again. */
 export const withTold = (text, ...rs) => [text, ...rs.filter((r) => r?.told?.length || r?.said?.length).map((r) => (r.told?.length ? `told the owner (desktop): ${r.told.join(' | ')}` : `already told the owner (desktop): ${r.said.join(' | ')}`))].join('\n');
 
-export const USAGE = 'usage: ./kit run [--cycles N] [--dry-run] [--budget USD] [--retry]   unattended cycles (each billed and logged) until nothing is left to do; --retry: once a failed run is fixed (a top-up), try again';
+export const USAGE = 'usage: ./kit run [--cycles N] [--dry-run] [--budget USD] [--retry]   unattended cycles (each billed and logged) until nothing is left to do; --retry: the owner\'s one-off after fixing a failed run, not for cron';
 
 /** What is wrong with `kit run`'s arguments, or '': checked before anything starts, so a typo never pays for a
  * cycle (I-20261220-67). */
@@ -193,16 +193,17 @@ export async function run({ dryRun = false, budget, cycles = 1, retry = false } 
   const top = now.rows[0];
   const prompt = promptFor(now, agenda);
   if (top?.kind === 'kickoff' && /waiting for the owner's interview/.test(top.what)) return { ran: false, halts: true, reason: 'the team waits for your interview: run /ask kickoff in Claude Code in this folder. No cycle started, nothing booked.' };
+  // a failed run's stop holds (I-20261220-87): plain kit run (cron's) pays for nothing new on it, no cycle, and no
+  // judge round when the stop is the judge's own failure; `--retry` is the probe. It clears as before too: a cycle
+  // logged in an open session, another driver in the config, a judge round that records. A driver that never started
+  // (its spawn failed) cost nothing, and is tried again
+  const failed = stops().find((x) => x.key?.startsWith('failed:') && x.halts && !x.never);
+  if (failed && !retry && !dryRun && (!top?.judge || failed.named)) return { ran: false, halts: true, reason: `headless runs are stopped: ${failed.why}. ${failed.how.replace(/start headless runs again\.$/, 'run ./kit run --retry (or log a cycle in an open session, or name another driver in team/config.json).')}`, told: await told() };
   // a product round first, in its own process: a cycle may not record a verdict, and a judge in its Bash call dies at
   // the tool's timeout (B-20261220-18). One round per kit run; the next run starts a cycle
-  if (top?.judge) return dryRun ? { ran: false, reason: `dry run: would judge ${top.judge} first (kit judge run ${top.judge} --kind product, in its own process), and start no cycle` } : judgeFirst(top.judge, c);
+  if (top?.judge) return dryRun ? { ran: false, reason: `dry run: would judge ${top.judge} first (kit judge run ${top.judge} --kind product, in its own process), and start no cycle` } : judgeFirst(top.judge, c, Boolean(failed && retry));
   const plan = cycles > 1 ? `dry run: up to ${cycles} cycles; the first would work "${top?.what || 'an empty agenda'}", and each later one the agenda's top row when it starts` : 'dry run';
   if (dryRun) return { ran: false, reason: plan, ...command(c.agent, prompt, b.run.toFixed(2)), cycleBudget: b.run };
-  // a failed run's stop holds: plain kit run (cron's) starts no new paid cycle on the same driver (I-20261220-87).
-  // `--retry` runs one cycle as the probe; it clears as before too: a cycle logged in an open session, another driver
-  // in the config, a judge round that records (above). A driver that could not start cost nothing: tried again
-  const failed = stops().find((x) => x.key?.startsWith('failed:') && x.halts && !/ (is not on PATH|was not found)$/.test(x.why));
-  if (failed && !retry) return { ran: false, halts: true, reason: `headless runs are stopped: ${failed.why}. ${failed.how.replace(/start headless runs again\.$/, 'run ./kit run --retry (or log a cycle in an open session, or name another driver in team/config.json).')}`, told: await told() };
   const before = ledger.cycles().length;
   let r;
   try {
@@ -212,12 +213,15 @@ export async function run({ dryRun = false, budget, cycles = 1, retry = false } 
     // it never ran, so it is no cycle
     if (!e.notStarted) throw e;
     const why = e.message.replace(/(?:[A-Za-z]:)?[\\/]\S*[\\/]/g, ''); // names the command, not its folders
-    runFailed(why, driver(c.agent));
+    runFailed(why, driver(c.agent), { never: true });
     return { ran: false, ok: false, halts: true, reason: `could not start the cycle: ${why}`, told: await told() };
   }
   // a failed run stops headless runs while its driver is the configured one, until a run works; a failed probe
-  // leaves the stop as it was, so the owner is not rung again for it
-  if (failed && !r.ok) return { ran: true, ...r, retryFailed: true, told: [] };
+  // records its own line, counted as told, so the owner is not rung again for the stop
+  if (failed && !r.ok) {
+    runFailed(r.result || `exit ${r.exit}`, driver(c.agent), { told: true });
+    return { ran: true, ...r, retryFailed: true, told: [] };
+  }
   runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
   // a cycle that ran and logged no make row of its own is still a cycle: a quiet tick on the top row it was given,
   // which counts toward stuck (I-20261220-84: a silent driver ran paid cycles with no stop). A failed run is its own stop
@@ -231,7 +235,7 @@ export async function run({ dryRun = false, budget, cycles = 1, retry = false } 
 /** Run the product judge on `id` (judge.mjs imports this module, so it is imported here when needed). A judge that
  * fails or records no verdict stops headless runs like a failed run, named as the judge's; one that records a verdict
  * is a run that worked, so it clears an earlier failure. */
-async function judgeFirst(id, c) {
+async function judgeFirst(id, c, probe = false) {
   const judge = await import('./judge.mjs');
   let r;
   try {
@@ -241,8 +245,9 @@ async function judgeFirst(id, c) {
   }
   if (!r.ok || !r.verdict) {
     const why = `the product judge failed on ${id}: ${String(r.result || '').trim().split('\n').filter(Boolean).at(-1) || `no verdict (exit ${r.exit})`}`;
-    runFailed(why, driver(c.agent), { named: true });
-    return { ran: false, ok: false, halts: true, reason: why, told: await told() };
+    // a failed probe (--retry on a held stop) records its line as told: no second ring (I-20261220-87)
+    runFailed(why, driver(c.agent), { named: true, told: probe });
+    return { ran: false, ok: false, halts: true, reason: why, ...(probe ? { retryFailed: true, told: [] } : { told: await told() }) };
   }
   runFailed(null, driver(c.agent));
   return { ran: false, judged: id, reason: `judged ${id} in its own process (product: ${r.verdict.verdict}). No cycle this run: the next kit run starts one.`, told: await told() };
