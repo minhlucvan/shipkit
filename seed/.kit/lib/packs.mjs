@@ -131,14 +131,17 @@ export function portal() {
   const model = fs.existsSync(file(operating.PATH));
   if (model) fs.writeFileSync(path.join(dir, 'operating-model.html'), page('How we work', `<p class="mute"><a href="index.html">← portal</a></p>${markdown(fs.readFileSync(file(operating.PATH), 'utf8'))}`));
   const interview = kickoff.status(bets.all()).phases[0].problem && !kickoff.signedOff(bets.all());
+  // a failed headless run that holds waits for the owner too, with the team's next try (I-20261220-89)
+  const held = doorbell.stops().filter((s) => String(s.key).startsWith('failed:') && s.halts);
   // working: a tick today that was not only a wait on the owner (its agenda top a wait row)
   const nothing = interview ? 'Nothing else waits for you: the team waits for your interview.' : doorbell.stops().some((s) => s.halts) || !ledger.cycles().some((x) => x.day === localDate() && !x.top?.waits) ? 'Nothing waits for you.' : 'Nothing: the team is working.';
   const body = `<p class="mute">${esc(new Date().toLocaleString())} · today ${usd(ledger.spentToday())} of ${usd(c.budget.perDayUsd)} · last 7 days ${usd(week)}</p>
 <h1>${esc(name)}</h1>
 ${(() => { const s = doorbell.stops(); return s.length ? `<div class="card stop" id="banner">${s.map((x) => `<b>${x.title || 'The team has stopped'}:</b> ${esc(x.why)}. ${x.how}`).join('<br>')}</div>` : ''; })()}
 ${interview ? '<div class="card ask" id="start"><b>Start here: tell the team what you want.</b> Run <code>/ask kickoff</code> in Claude Code in this folder: one sitting, about 15 minutes, one question at a time. Nothing is researched or built before it.</div>' : ''}
-<h2 id="turn">Waiting for you (${open.length})</h2>
-${open.length ? [...open].sort((a, b) => doorbell.lastRung().includes(b.id) - doorbell.lastRung().includes(a.id)).map((r) => { const fresh = doorbell.lastRung().includes(r.id); return `<div class="card ask${fresh ? ' new' : ''}" id="${esc(r.id)}">${fresh ? '<span class="pill new">new</span> ' : ''}<b><a href="${esc(r.id)}.html">${esc(r.title)}</a></b> <span class="pill">${esc(r.kind)}</span><br>${r.recommend ? `The team recommends: <b>${esc(r.recommend)}</b><br>` : ''}<span class="mute">${answerHow(r)}</span></div>`; }).join('') : `<p class="mute">${nothing}</p>`}
+<h2 id="turn">Waiting for you (${open.length + held.length})</h2>
+${held.map((x) => `<div class="card ask" id="headless"><b>Headless runs stopped${x.since ? ` after an error at ${x.since}` : ''}</b>: ${esc(x.why)}. ${x.how}</div>`).join('')}
+${open.length ? [...open].sort((a, b) => doorbell.lastRung().includes(b.id) - doorbell.lastRung().includes(a.id)).map((r) => { const fresh = doorbell.lastRung().includes(r.id); return `<div class="card ask${fresh ? ' new' : ''}" id="${esc(r.id)}">${fresh ? '<span class="pill new">new</span> ' : ''}<b><a href="${esc(r.id)}.html">${esc(r.title)}</a></b> <span class="pill">${esc(r.kind)}</span><br>${r.recommend ? `The team recommends: <b>${esc(r.recommend)}</b><br>` : ''}<span class="mute">${answerHow(r)}</span></div>`; }).join('') : held.length ? '' : `<p class="mute">${nothing}</p>`}
 ${(() => { const k = kickoff.status(bets.all()); return k.done ? '' : `<h2>Kickoff</h2><p>${k.phases.map((p) => `${p.problem ? '·' : '✓'} ${esc(p.key)}`).join(' &nbsp; ')} &nbsp; ${esc(k.signoff)}</p>`; })()}
 <h2>The team now</h2>
 <div class="scroll"><table><tr><th>Loop</th><th>Last tick</th><th>Said</th></tr>${st.map((s) => `<tr><td>${esc(s.loop)}</td><td>${s.minutes == null ? 'never' : `${s.minutes} min ago`}</td><td>${esc(s.note || '')}</td></tr>`).join('')}</table></div>

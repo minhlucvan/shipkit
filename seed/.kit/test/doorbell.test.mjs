@@ -608,9 +608,13 @@ test('at #turn the items marked new come first', async () => {
 // Review 17747f48958bb6a6: stuck must not be a dead end for a headless-only team. No cycle is logged by hand here:
 // each project gets stuck through `kit loop log`, on a real agenda top (CLAUDE.md over its cap, a P0 row; or with
 // `bet`, a bet made with `kit bet new`, a P2 row that an inbox row can outrank).
-async function newProject({ bet = false, overCap = !bet, interview = false } = {}) {
+/** A stub driver's body that does real work: it commits a line in the team folder (a project made with `git`). */
+const COMMITS_WORK = `const { execFileSync } = require('child_process');\nrequire('fs').appendFileSync('work.txt', 'x\\n');\nexecFileSync('git', ['add', 'work.txt'], { timeout: 30000 });\nexecFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work'], { timeout: 30000 });\nconsole.log('done');`;
+
+async function newProject({ bet = false, overCap = !bet, interview = false, git = false } = {}) {
   const { execFileSync } = await import('node:child_process');
   const dir = tempDir('kit-stuck-');
+  if (git) execFileSync('git', ['init', '-q'], { cwd: dir, timeout: 30000 });
   fs.mkdirSync(path.join(dir, 'team'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'team/config.json'), JSON.stringify({ name: 's', caps: { constitutionLines: 5 }, budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] } }));
   fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
@@ -625,6 +629,7 @@ async function newProject({ bet = false, overCap = !bet, interview = false } = {
     fs.writeFileSync(path.join(dir, 'product/vision.md'), '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
     kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S');
   }
+  if (git) kit('commit', '-m', 'the project');
   return { dir, kit };
 }
 
@@ -1024,6 +1029,11 @@ test('a stuck episode caused by a budget stop says to raise the budget, and ends
   assert.ok(!fs.existsSync(path.join(dir, 'ran')));
   budget(50); // the owner raises the day budget
   assert.doesNotMatch(kit('brief'), /stuck/);
+  // the cycle does work (a commit in the team's repo): a cycle that changed nothing on the same row would make the
+  // team stuck again, and that run stops non-zero (I-20261220-90)
+  kit('repo', 'new', 'app', '--kind', 'doc');
+  const app = path.join(dir, 'repos/app');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `const { execFileSync } = require('child_process');\nconst fs = require('fs');\nfs.writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\nfs.appendFileSync(${JSON.stringify(path.join(app, 'notes.md'))}, 'x\\n');\nexecFileSync('git', ['add', 'notes.md'], { cwd: ${JSON.stringify(app)}, timeout: 30000 });\nexecFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work'], { cwd: ${JSON.stringify(app)}, timeout: 30000 });\n`);
   const ok = run();
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
@@ -1205,9 +1215,10 @@ const REFUSED = /^stopped: headless runs are stopped: node cycle\.cjs failed: AP
 const RETRY_FAILED = /^the retry failed: headless runs stay stopped, and the owner was told before; the team tries again on its own at \d\d:\d\d$/m;
 async function failedDriver() {
   const { spawnSync } = await import('node:child_process');
-  const p = await newProject({ bet: true });
+  const p = await newProject({ bet: true, git: true });
   const runs = path.join(p.dir, 'runs');
-  const driver = (ok) => fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? "console.log('done');" : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);"}\n`);
+  // a driver that works does work (a commit), so its cycles are no quiet ticks that go stuck (I-90)
+  const driver = (ok) => fs.writeFileSync(path.join(p.dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? COMMITS_WORK : "console.log('API Error: 402 Insufficient Balance');\nprocess.exit(1);"}\n`);
   const kitRun = (...a) => spawnSync(process.execPath, [CLI, 'run', ...a], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
   const count = () => (fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').length : 0);
   driver(false);
@@ -1289,11 +1300,9 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 test('a transient failure, then a driver that works: after the first backoff plain kit run resumes on its own, no owner action, no second ring; meanwhile the portal lists the stop under Waiting for you', async () => {
   const { spawnSync } = await import('node:child_process');
-  const { dir, kit } = await newProject({ bet: true });
+  const { dir, kit } = await newProject({ bet: true, git: true });
   const runs = path.join(dir, 'runs');
-  // the working driver logs its cycle, as a working cycle does
-  const works = `require('child_process').execFileSync(process.execPath, [${JSON.stringify(CLI)}, 'loop', 'log', '--note', 'worked', '--done', 'build'], { timeout: 120000 });\nconsole.log('done');`;
-  const driver = (ok) => fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? works : "console.log('API Error: 529 Overloaded');\nprocess.exit(1);"}\n`);
+  const driver = (ok) => fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n${ok ? COMMITS_WORK : "console.log('API Error: 529 Overloaded');\nprocess.exit(1);"}\n`);
   const count = () => (fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').length : 0);
   const kitRun = (min) => spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir, KIT_NOW: at(min) } });
   driver(false);

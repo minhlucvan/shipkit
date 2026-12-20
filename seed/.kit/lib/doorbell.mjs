@@ -14,7 +14,7 @@ import path from 'node:path';
 import * as ledger from './ledger.mjs';
 import { protectedEdits } from './protected.mjs';
 import { productPass } from './release-gate.mjs';
-import { config, file, localDate, now, usd } from './store.mjs';
+import { clock, config, file, hhmm, localDate, now, usd } from './store.mjs';
 
 const STATE = () => file('.kit', 'state', 'notified.json');
 /** No desktop notification: switched off, or under a test. */
@@ -75,15 +75,21 @@ const PROVIDER = /\b40[12]\b|insufficient|balance|credit|quota|billing|unauthori
  * when it worked, which clears it (a run that works is a run on the configured driver). An interactive loop log
  * clears nothing: it says nothing about the provider. `named`: the output already names what failed (the judge's
  * round), so the stop does not put the driver's name in front of it. `never`: the driver never started (its process
- * could not be started), so nothing was paid and kit run may try it again. `told`: a failed `--retry` probe; the stop takes its
- * line, counted as rung, so the owner is not rung again for the same stop (I-20261220-87). */
+ * could not be started), so nothing was paid and kit run may try it again. `told`: a failed probe (`--retry`, or kit
+ * run's own try when it is due); the stop takes its line, counted as rung, so the owner is not rung again for the
+ * same stop (I-20261220-87), and the next try moves out (I-20261220-89): 1h after the failure, then 2h, 4h, and every
+ * 8h, so a driver that keeps failing pays for at most a handful of runs a day. */
 export function runFailed(output, driver, { named = false, never = false, told = false } = {}) {
   const state = read();
   let failed = state.failed;
   let rung = state.rung || [];
   if (output != null) {
     const line = String(output).trim().split('\n').filter(Boolean).at(-1) || 'no output';
-    failed = { line: line.slice(0, 160), driver, day: localDate(), cycles: ledger.cycles().length, ...(named ? { named } : {}), ...(never ? { never } : {}) };
+    const t = clock().getTime();
+    const was = told ? state.failed : undefined; // a probe goes on with the same episode
+    const probes = was ? (was.probes ?? 0) + 1 : 0;
+    const times = { since: was?.since ?? t, due: t + Math.min(2 ** probes, 8) * 3600000, probes };
+    failed = { line: line.slice(0, 160), driver, day: localDate(), cycles: ledger.cycles().length, ...times, ...(named ? { named } : {}), ...(never ? { never } : {}) };
     if (told) rung = [...rung, stopKey({ day: failed.day, key: `failed:${driver}:${failed.line}` })];
   } else failed = undefined;
   fs.mkdirSync(path.dirname(STATE()), { recursive: true });
@@ -112,8 +118,11 @@ export function stops() {
   const was = read().failed;
   // once the configuration names another driver, the old failure is about a driver no run uses
   const f = was?.driver === driver(config().agent || {}) ? was : undefined;
-  const todo = f && (PROVIDER.test(f.line) ? 'Top up or check the provider account, then start headless runs again.' : f.never ? 'Install it, or put it on the PATH kit run sees (cron and launchd see a short one), then start headless runs again.' : "Look at the last run's output, then start headless runs again.");
-  const failed = f && { why: f.named ? f.line : `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0), named: Boolean(f.named), never: Boolean(f.never) };
+  // a paid failure: the team tries again on its own when it is due (I-20261220-89), so the line names that time and
+  // the owner, on a phone, has nothing to type; a state from before the backoff is due at once
+  const again = f && `the team tries again on its own at ${f.due ? hhmm(f.due) : 'the next kit run'}.`;
+  const todo = f && (f.never ? 'Install it, or put it on the PATH kit run sees (cron and launchd see a short one), then start headless runs again.' : `${PROVIDER.test(f.line) ? 'Top up or check the provider account' : "Look at the last run's output"}: ${again}`);
+  const failed = f && { why: f.named ? f.line : `${f.driver || 'kit run'} failed: ${f.line}`, next: todo, how: todo, day: f.day, key: `failed:${f.driver}:${f.line}`, title: 'Headless runs have stopped', say: 'Headless runs stopped', halts: ledger.cycles().length <= (f.cycles ?? 0), named: Boolean(f.named), never: Boolean(f.never), due: f.due ?? 0, ...(f.since ? { since: hhmm(f.since), nextTry: f.due ? hhmm(f.due) : '' } : {}) };
   const budget = stopState();
   const ask = 'Tell the team what to do in /ask.';
   const stuck = ledger.LOOPS.map((loop) => ledger.stuck({ loop })).filter(Boolean).map((st) => {

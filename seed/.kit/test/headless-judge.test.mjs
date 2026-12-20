@@ -210,6 +210,9 @@ test('after a failed round, a commit of only the loop log is no rework: the row 
   kit('commit', '-m', 'the loop log');
   assert.equal(top().kind, 'quality');
   assert.equal(top().judge, undefined, `no rework, no round: ${JSON.stringify(top())}`);
+  // the cycle does work (a team-folder commit, not in repos/): after the quiet tick above, a cycle that changed
+  // nothing would make the team stuck, and that run now stops non-zero (I-20261220-90)
+  fs.appendFileSync(path.join(dir, 'cycle.cjs'), `const { execFileSync } = require('child_process');\nrequire('fs').writeFileSync('notes.md', 'read the findings\\n');\nexecFileSync('git', ['add', 'notes.md'], { timeout: 30000 });\nexecFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'notes'], { timeout: 30000 });\n`);
   const r = kitRun(dir);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
