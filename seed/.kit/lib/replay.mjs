@@ -26,7 +26,14 @@ export async function replay({ only = [] } = {}) {
     const runs = only.length ? only.map((f) => ({ f })) : [...list.map((a) => ({ f: `(smoke ${a.repo})`, url: a.url })), ...scripts().map((f) => ({ f }))];
     for (const { f, url } of runs) {
       const steps = url ? [`goto ${url}`, 'wait 300'] : fs.readFileSync(file(f), 'utf8').split('\n');
-      const r = await browser.browse(steps);
+      let r;
+      try {
+        r = await browser.browse(steps);
+      } catch (e) {
+        // the browser did not start: its own finding, still a failure, and no journey was played (no retry)
+        if (e.browserStart) return { ok: false, browser: e.message, results };
+        throw e;
+      }
       results.push({ file: f, ok: r.errors.length === 0, errors: r.errors });
     }
   } finally {
@@ -37,5 +44,7 @@ export async function replay({ only = [] } = {}) {
 
 export function render(r) {
   if (r.ok === null) return `note: ${r.note}`;
-  return r.results.map((x) => `${x.ok ? 'pass' : 'FAIL'} ${x.file}${x.ok ? '' : `\n     ${x.errors.join('\n     ')}`}`).join('\n');
+  const lines = r.results.map((x) => `${x.ok ? 'pass' : 'FAIL'} ${x.file}${x.ok ? '' : `\n     ${x.errors.join('\n     ')}`}`);
+  if (r.browser) lines.push(`FAIL browser: ${r.browser}. Not a failure of the app or a journey: nothing was played.`);
+  return lines.join('\n');
 }

@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { file } from './store.mjs';
+import { file, underTest } from './store.mjs';
 
 const CANDIDATES = [
   process.env.KIT_CHROME,
@@ -53,16 +53,30 @@ export function parseStep(line) {
 
 const KEYS = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Delete: 46 };
 
+/** How long Chrome may take to open its debugging port, in seconds: 60, as a busy machine needs (four suites at
+ * once took more than 10 s). Only under the test runner KIT_CHROME_WAIT_S sets it, so a test need not wait a minute. */
+export const startCeiling = () => (underTest() && Number(process.env.KIT_CHROME_WAIT_S) > 0 ? Number(process.env.KIT_CHROME_WAIT_S) : 60);
+
+/** Wait for Chrome's debugging port, polling every 100 ms up to the ceiling. Past a twentieth of it (3 s) it says
+ * once that it waits. Returns the page's socket and the seconds it took; past the ceiling, a named state: the
+ * browser did not start (`browserStart`), which is not a failure of the code. Never retries the run. */
 async function connect(port) {
-  for (let i = 0; i < 100; i++) {
+  const ceiling = startCeiling();
+  const t0 = Date.now();
+  let said = false;
+  while (Date.now() - t0 < ceiling * 1000) {
     try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) })).json();
       const page = list.find((x) => x.type === 'page');
-      if (page) return page.webSocketDebuggerUrl;
+      if (page) return { url: page.webSocketDebuggerUrl, seconds: (Date.now() - t0) / 1000, said };
     } catch {}
+    if (!said && Date.now() - t0 >= ceiling * 50) {
+      said = true;
+      process.stderr.write('waiting for Chrome to start…\n');
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error('Chrome did not open its debugging port');
+  throw Object.assign(new Error(`Chrome did not start in ${ceiling} s: the machine is busy, or Chrome is missing or broken`), { browserStart: true });
 }
 
 /** Where --out saves: an absolute path as given, a relative one under the project. */
@@ -82,7 +96,9 @@ export async function browse(steps, { out = '', headless = true } = {}) {
   const errors = [];
   let ws;
   try {
-    ws = new WebSocket(await connect(port));
+    const up = await connect(port);
+    if (up.said) lines.push(`Chrome started in ${up.seconds.toFixed(1)} s`);
+    ws = new WebSocket(up.url);
     await new Promise((r, j) => {
       ws.onopen = r;
       ws.onerror = () => j(new Error('could not connect to Chrome'));
