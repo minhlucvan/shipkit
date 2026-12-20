@@ -338,7 +338,7 @@ test('a run that fails stops the loop: it rings once, shows at #banner with what
   assert.doesNotMatch(fs.readFileSync(path.join(tmp, '.kit/state/portal/index.html'), 'utf8'), /id="banner"/, 'a run that works on the same driver clears the stop');
 });
 
-test('a failed run on one driver: interactive cycles do not clear it, nor does another driver; the brief says both', async () => {
+test('a failed run on one driver: interactive cycles do not clear it; a new configured driver hides it and a run that works on it clears it; the brief says both', async () => {
   const run = await import('../lib/run.mjs');
   const brief = await import('../lib/brief.mjs');
   const packs = await import('../lib/packs.mjs');
@@ -358,12 +358,32 @@ test('a failed run on one driver: interactive cycles do not clear it, nor does a
   const text = brief.render(brief.build());
   assert.match(text, /Loop is on \(interactive\): P\d .+ · headless runs stopped: node deepseek\.mjs failed: API Error: 402 Insufficient Balance\. Top up or check the provider account, then start headless runs again\./);
   assert.doesNotMatch(text, /Loop is stopped/);
+  const bell = await import('../lib/doorbell.mjs');
   driver('.fake/claude.mjs', 'done\n', 0);
+  assert.ok(!bell.stops().some((x) => x.key.startsWith('failed:')), 'the configured driver changed: the old failure no longer shows');
   assert.ok((await run.run()).ok);
-  assert.ok(page().includes(banner), 'a run that works on another driver says nothing about this one');
+  assert.doesNotMatch(page(), /id="banner"/, 'a run that works on the newly configured driver: no banner');
+  assert.doesNotMatch(brief.render(brief.build()), /headless runs stopped|Loop is stopped/);
   driver('.fake/deepseek.mjs', 'done\n', 0);
-  assert.ok((await run.run()).ok);
-  assert.doesNotMatch(page(), /id="banner"/, 'a run that works on the same driver clears it');
+  assert.ok(!bell.stops().some((x) => x.key.startsWith('failed:')), 'that run cleared it: switching back does not bring it back');
+});
+
+test('driver(): the agent and its model, or the command and its script, and only host[:port] of ANTHROPIC_BASE_URL', async () => {
+  const { driver } = await import('../lib/run.mjs');
+  const was = process.env.ANTHROPIC_BASE_URL;
+  try {
+    delete process.env.ANTHROPIC_BASE_URL;
+    assert.equal(driver({ name: 'claude', model: 'opus' }), 'claude opus');
+    assert.equal(driver({ name: 'command', cmd: '/usr/local/bin/node', args: ['/x/y/deepseek.mjs'] }), 'node deepseek.mjs');
+    process.env.ANTHROPIC_BASE_URL = 'https://user:key@api.example.com:8443/path?key=x';
+    assert.equal(driver({ name: 'claude', model: 'opus' }), 'claude opus (api.example.com:8443)');
+    assert.equal(driver({ name: 'command', cmd: '/usr/local/bin/node', args: ['/x/y/deepseek.mjs'] }), 'node deepseek.mjs', 'a command names its own provider');
+    process.env.ANTHROPIC_BASE_URL = 'not a url';
+    assert.equal(driver({ name: 'claude', model: 'opus' }), 'claude opus', 'a malformed URL is ignored');
+  } finally {
+    if (was === undefined) delete process.env.ANTHROPIC_BASE_URL;
+    else process.env.ANTHROPIC_BASE_URL = was;
+  }
 });
 
 test('kit scorecard prints its lessons in words', async () => {
