@@ -1232,3 +1232,39 @@ test('--retry on a driver that still fails: exactly one cycle, the stop stays, t
   assert.match(kitRun().stdout, REFUSED, 'plain kit run still refuses');
   assert.equal(count(), 2);
 });
+
+// review a26f14986d06fab3: a failed probe records its own line in the stop, still with no second ring
+test('a failed probe with a new failure line: the stop shows the new line, and the owner is not rung for it', async () => {
+  const { dir, kit, kitRun, count } = await failedDriver();
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(path.join(dir, 'runs'))}, 'x');\nconsole.log('API Error: 429 rate limited');\nprocess.exit(1);\n`);
+  const r = kitRun('--retry');
+  assert.equal(count(), 2);
+  assert.match(r.stdout, /^the retry failed: headless runs stay stopped, and the owner was told before$/m, r.stdout);
+  assert.doesNotMatch(r.stdout, /^told the owner/m);
+  assert.match(kit('brief'), /Loop is stopped: node cycle\.cjs failed: API Error: 429 rate limited\./);
+  const plain = kitRun();
+  assert.match(plain.stdout, /^stopped: headless runs are stopped: node cycle\.cjs failed: API Error: 429 rate limited\. /m, plain.stdout);
+  assert.doesNotMatch(plain.stdout, /^told the owner/m, 'the probe\'s line was never rung');
+  assert.equal(count(), 2);
+});
+
+// review a26f14986d06fab3: "never started" is a flag recorded when the spawn itself fails, not the end of the text
+test('a paid driver failure whose output ends "was not found" is held like any other', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { dir } = await newProject({ bet: true });
+  const runs = path.join(dir, 'runs');
+  fs.writeFileSync(path.join(dir, 'cycle.cjs'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\nconsole.log('the split fixture was not found');\nprocess.exit(1);\n`);
+  const kitRun = () => spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: dir } });
+  kitRun();
+  for (const n of [2, 3]) {
+    const r = kitRun();
+    assert.match(r.stdout, /^stopped: headless runs are stopped: node cycle\.cjs failed: the split fixture was not found\. /m, `call ${n}: ${r.stdout}`);
+  }
+  assert.equal(fs.readFileSync(runs, 'utf8').length, 1, 'one paid cycle');
+});
+
+test('the help says --retry is the owner\'s one-off after a fix, not for cron', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const help = execFileSync(process.execPath, [CLI, 'help'], { encoding: 'utf8', timeout: 120000 });
+  assert.match(help, /^ {2}kit run \[--cycles N\] \[--dry-run\] \[--budget USD\] \[--retry\] .*--retry: the owner's one-off after fixing a failed run, not for cron/m, help);
+});
