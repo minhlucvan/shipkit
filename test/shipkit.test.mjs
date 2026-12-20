@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { tempDir } from '../seed/.kit/test/tmp.mjs';
+import { appPort } from './port.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shipkit = (...a) => execFileSync('node', [path.join(REPO, 'shipkit.mjs'), ...a], { encoding: 'utf8', timeout: 300000 });
@@ -18,15 +19,6 @@ function app(dir) {
   const file = rules.find((f) => JSON.parse(fs.readFileSync(f, 'utf8')).app?.url);
   return { file, url: JSON.parse(fs.readFileSync(file, 'utf8')).app.url };
 }
-/** A port nothing listens on now: the OS picks it, we let it go. */
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const srv = net.createServer().once('error', reject);
-    srv.listen(0, () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
 /** A new project, ready for `kit check` (which plays its app in `kit replay`). Its app's port is hashed from the
  * folder's path, and this machine may already run something there (another team's app, a bench): so its rules get
  * a free port, committed like any rules change. Returns the url shipkit gave the app. */
@@ -34,7 +26,7 @@ async function project(dir, ...args) {
   shipkit(dir, ...args);
   const { file, url } = app(dir);
   const rules = JSON.parse(fs.readFileSync(file, 'utf8'));
-  fs.writeFileSync(file, `${JSON.stringify({ ...rules, app: { ...rules.app, url: url.replace(/:\d+$/, `:${await freePort()}`) } }, null, 2)}\n`);
+  fs.writeFileSync(file, `${JSON.stringify({ ...rules, app: { ...rules.app, url: url.replace(/:\d+$/, `:${await appPort()}`) } }, null, 2)}\n`);
   execFileSync('git', ['add', path.relative(dir, file)], { cwd: dir });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'test: the app on a free port'], { cwd: dir });
   return url;
