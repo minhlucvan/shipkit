@@ -169,8 +169,21 @@ async function told() {
 }
 
 /** A run's result line, then what the doorbell told the owner, in the line the lead forwards to the phone. A stop
- * the owner was told of before (stuck rings at the cycle's own loop log) still says what they were told (`said`). */
-export const withTold = (text, ...rs) => [text, ...rs.map((r) => (r?.told?.length ? r.told : r?.said)).filter((t) => t?.length).map((t) => `told the owner (desktop): ${t.join(' | ')}`)].join('\n');
+ * the owner was told of before (stuck rings at the cycle's own loop log) says so, never the told line again. */
+export const withTold = (text, ...rs) => [text, ...rs.filter((r) => r?.told?.length || r?.said?.length).map((r) => (r.told?.length ? `told the owner (desktop): ${r.told.join(' | ')}` : `already told the owner (desktop): ${r.said.join(' | ')}`))].join('\n');
+
+export const USAGE = 'usage: ./kit run [--cycles N] [--dry-run] [--budget USD]   unattended cycles (each billed and logged) until nothing is left to do';
+
+/** What is wrong with `kit run`'s arguments, or '': checked before anything starts, so a typo never pays for a
+ * cycle (I-20261220-67). */
+export function badArgs(flags, words = []) {
+  const unknown = Object.keys(flags).find((k) => !['cycles', 'dryRun', 'budget', 'help'].includes(k));
+  if (unknown) return `unknown flag --${unknown.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`)}`;
+  if (words.some(Boolean)) return `kit run takes no words: ${words.filter(Boolean).join(' ')}`;
+  if ('cycles' in flags && !/^[1-9]\d*$/.test(String(flags.cycles))) return '--cycles must be a whole number, 1 or more';
+  if ('budget' in flags && !(Number(flags.budget) > 0)) return '--budget must be a number of dollars above 0';
+  return '';
+}
 
 /** One cycle's lines in `kit run --cycles N`. */
 export const cycleLines = (r, i) => `cycle ${i} ${r.ok ? 'finished' : 'FAILED'} in ${r.minutes} min, cost ${usd(r.usd)}\n${(r.result || '').trim().split('\n').slice(-6).join('\n')}\n`;
@@ -180,7 +193,7 @@ export const cycleLines = (r, i) => `cycle ${i} ${r.ok ? 'finished' : 'FAILED'} 
 export function report(rs, { many = false } = {}) {
   const last = rs.at(-1);
   const code = rs.some((r) => (r.ran && !r.ok) || r.halts) ? 1 : 0;
-  if (many) return { code, text: [last && !last.ran ? `stopped: ${last.reason}` : '', withTold(`${rs.filter((r) => r.ran).length} cycles, ${usd(rs.reduce((s, r) => s + (r.usd || 0), 0))}. /ask brief me, or ./kit brief`, ...rs)].filter(Boolean).join('\n') };
+  if (many) return { code, text: [last && !last.ran ? `${last.judged ? '' : 'stopped: '}${last.reason}` : '', withTold(`${rs.filter((r) => r.ran).length} cycles, ${usd(rs.reduce((s, r) => s + (r.usd || 0), 0))}. /ask brief me, or ./kit brief`, ...rs)].filter(Boolean).join('\n') };
   if (!last.ran) return { code, text: withTold(last.cmd ? `${last.reason}: ${last.cmd} ${last.args.map((a) => JSON.stringify(a)).join(' ')}` : `${last.halts ? 'stopped: ' : ''}${last.reason}`, last) };
   return { code, text: [withTold(`cycle ${last.ok ? 'finished' : 'FAILED'} in ${last.minutes} min, cost ${usd(last.usd)} (written to team/ledger/cost.jsonl)`, last), last.result].filter(Boolean).join('\n') };
 }
@@ -192,10 +205,17 @@ export async function run({ dryRun = false, budget } = {}) {
   const b = budgetFor(Math.min(budget ?? c.budget.perCycleUsd, c.budget.perCycleUsd));
   if (b.left <= 0) return { ran: false, reason: `daily budget spent: ${usd(c.budget.perDayUsd - b.left)} of ${usd(c.budget.perDayUsd)}`, ...(dryRun ? {} : { told: await told() }) };
   // the cause fixed ends a stuck episode: the stuck row is gone from the loop's agenda (ledger.stuck remembers it)
-  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, rows: (await import('./agenda.mjs')).build({ loop }).rows });
+  const agenda = await import('./agenda.mjs');
+  agenda.settleStuck();
   // kit run runs the make loop: another loop being stuck shows on the banner, and does not stop it
   const stuck = stops().find((x) => x.state === 'stuck' && x.loop === 'make');
   if (stuck) return { ran: false, halts: true, reason: `the team is stuck: ${stuck.why}`, ...(dryRun ? {} : { told: await told(), said: rung(stuck, (await import('./packs.mjs')).DIR) }) };
+  // before the owner's interview nothing can be researched or built: a paid cycle would only say so (I-20261220-68)
+  const top = agenda.build({ loop: 'make' }).rows[0];
+  if (top?.kind === 'kickoff' && /waiting for the owner's interview/.test(top.what)) return { ran: false, halts: true, reason: 'the team waits for your interview: run /ask kickoff in Claude Code in this folder. No cycle started, nothing booked.' };
+  // a product round first, in its own process: a cycle may not record a verdict, and a judge in its Bash call dies at
+  // the tool's timeout (B-20261220-18). One round per kit run; the next run starts a cycle
+  if (top?.judge) return dryRun ? { ran: false, reason: `dry run: would judge ${top.judge} first (kit judge run ${top.judge} --kind product, in its own process), and start no cycle` } : judgeFirst(top.judge, c);
   if (dryRun) return { ran: false, reason: 'dry run', ...command(c.agent, PROMPT, b.run.toFixed(2)), cycleBudget: b.run };
   const before = ledger.cycles().length;
   let r;
@@ -212,6 +232,24 @@ export async function run({ dryRun = false, budget } = {}) {
   // a failed run stops headless runs while its driver is the configured one, until a run works
   runFailed(r.ok ? null : r.result || `exit ${r.exit}`, driver(c.agent));
   return { ran: true, ...r, told: await told() };
+}
+
+/** Run the product judge on `id` (judge.mjs imports this module, so it is imported here when needed). A judge that
+ * fails or records no verdict stops headless runs like a failed run. */
+async function judgeFirst(id, c) {
+  const judge = await import('./judge.mjs');
+  let r;
+  try {
+    r = await judge.run(id, { kind: 'product' });
+  } catch (e) {
+    r = { ok: false, result: e.message };
+  }
+  if (!r.ok || !r.verdict) {
+    const why = `the product judge failed on ${id}: ${String(r.result || '').trim().split('\n').filter(Boolean).at(-1) || `no verdict (exit ${r.exit})`}`;
+    runFailed(why, driver(c.agent));
+    return { ran: false, ok: false, halts: true, reason: why, told: await told() };
+  }
+  return { ran: false, judged: id, reason: `judged ${id} in its own process (product: ${r.verdict.verdict}). No cycle this run: the next kit run starts one.`, told: await told() };
 }
 
 /** Bill a cycle to the bet it worked on, when its log names exactly one; otherwise to the loop itself. */

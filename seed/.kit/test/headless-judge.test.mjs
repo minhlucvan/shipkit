@@ -1,0 +1,131 @@
+// B-20261220-18: kit run judges a reviewed bet itself, between cycles. A cycle may not record a verdict (it runs with
+// `Bash(./kit judge record *)` disallowed), and a judge started inside a cycle's Bash call dies at the tool's timeout,
+// so kit run starts the product judge in its own process when make's top row needs a round: one round per kit run.
+// Every project here gets its state through ./kit (bet new, score, set, advance, commit, judge run): only the
+// config, the fakes and the product files are written by hand.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
+const SCORES = 'task=9,feel=9,look=9,clarity=9,delight=9,robustness=9';
+
+// the reviewer and the judge: a command agent that records through the CLI, as a headless judge does.
+// FAKE_JUDGE=fail-exit ends without a verdict and exits 1; FAKE_SLEEP_MS plays a long round first.
+const FAKE = `import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+const prompt = process.argv.at(-1);
+const bet = prompt.match(/bet (B-\\d{8}-\\d{2})/)[1];
+const kind = prompt.includes('code reviewer') ? 'code' : 'product';
+if (kind === 'product' && process.env.FAKE_SLEEP_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLEEP_MS)));
+if (kind === 'product' && process.env.FAKE_JUDGE === 'fail-exit') { console.log('Chrome would not start; no verdict'); process.exit(1); }
+const extra = kind === 'product' ? ['--scores', '${SCORES}', '--evidence', 'team/judge/' + bet + '/'] : [];
+if (kind === 'product') { fs.mkdirSync('team/judge/' + bet, { recursive: true }); fs.writeFileSync('team/judge/' + bet + '/notes.md', 'played every example'); }
+const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'judge', 'record', bet, '--kind', kind, '--verdict', 'pass', '--notes', kind + ': checked every example', ...extra], { encoding: 'utf8' });
+process.stdout.write(r.stdout + r.stderr);
+process.exit(r.status);
+`;
+
+const QUALITY = '# Quality\n\n## The hardest user\n\nA diner on an old phone.\n\n## Method\n\nSplit a bill cold, twice.\n\n## Dimensions\n\n| Dimension | 10 looks like | How the player tests it |\n|---|---|---|\n| task | done in a minute | cold, timed |\n| feel | instant | fast taps |\n| look | finished | compare |\n| clarity | obvious | hesitations |\n| delight | comes back | tomorrow? |\n| robustness | unbreakable | abuse |\n';
+
+/** A project with one bet at `reviewed` (a code pass, no product verdict yet), reached through ./kit. */
+function reviewedProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-hjudge-'));
+  const put = (p, s) => {
+    fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
+    fs.writeFileSync(path.join(dir, p), s);
+  };
+  const fake = { name: 'command', cmd: process.execPath, args: [path.join(dir, 'fake-judge.mjs')], perRunUsd: 1 };
+  put('team/config.json', JSON.stringify({ name: 'h', budget: { perCycleUsd: 2, perDayUsd: 1000 }, agent: { name: 'command', cmd: process.execPath, args: [path.join(dir, 'cycle.cjs')] }, judge: fake, reviewer: fake }));
+  put('cycle.cjs', `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'ran'))}, 'yes');\n`);
+  put('fake-judge.mjs', FAKE);
+  put('CLAUDE.md', 'ok\n');
+  put('.gitignore', 'ran\n');
+  put('product/vision.md', '# Split\n\nFriends split an uneven dinner bill on their phone.\n');
+  put('product/quality.md', QUALITY);
+  put('product/journeys/split.md', '# Split\nGiven four friends and a bill of $83.10\nWhen they split it\nThen each sees an exact share in cents\n');
+  const kit = (...a) => execFileSync(process.execPath, [CLI, ...a], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir } });
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  kit('commit', '-m', 'the project');
+  const id = kit('bet', 'new', 'Split a bill', '--problem', 'uneven dinners are hard to split', '--size', 'S', '--journey', 'split').match(/B-\d{8}-\d{2}/)[0];
+  kit('bet', 'score', id, '--reach', '50', '--impact', '0.5', '--confidence', '0.9', '--cost-usd', '0.3', '--sources', 'bench', '--evidence', 'proven');
+  kit('bet', 'advance', id);
+  kit('bet', 'set', id, '--ui', 'change', '--done-when', 'true');
+  kit('bet', 'advance', id);
+  kit('bet', 'advance', id);
+  kit('judge', 'run', id, '--kind', 'code');
+  kit('bet', 'advance', id);
+  assert.match(kit('bet', 'show', id), /reviewed/);
+  return { dir, kit, id };
+}
+
+const kitRun = (dir, args = [], env = {}) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir, ...env } });
+const verdicts = (dir, kind) => (fs.existsSync(path.join(dir, 'team/ledger/verdicts.jsonl')) ? fs.readFileSync(path.join(dir, 'team/ledger/verdicts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((v) => v.type === 'verdict' && v.kind === kind) : []);
+
+test('(i) kit run judges a reviewed bet itself: the product verdict is recorded and no cycle starts; the next kit run starts a cycle', () => {
+  const { dir, kit, id } = reviewedProject();
+  const agenda = JSON.parse(kit('agenda', '--loop', 'make', '--json'));
+  assert.equal(agenda.rows[0].judge, id, 'the reviewed row is tagged for a product round');
+  const r = kitRun(dir);
+  const out = r.stdout + r.stderr;
+  assert.equal(r.status, 0, out);
+  assert.match(out, new RegExp(`^judged ${id} in its own process \\(product: pass\\)\\. No cycle this run: the next kit run starts one\\.$`, 'm'));
+  assert.equal(verdicts(dir, 'product').at(-1)?.verdict, 'pass');
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')), 'no cycle started in the run that judged');
+  assert.equal(JSON.parse(kit('agenda', '--loop', 'make', '--json')).rows[0].judge, undefined, 'judged on this build: no tag');
+  const next = kitRun(dir);
+  assert.equal(next.status, 0, next.stdout + next.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'the next kit run starts a cycle');
+  assert.equal(verdicts(dir, 'product').length, 1, 'one round per kit run, and none once judged');
+});
+
+test('(ii) a long round: a judge that sleeps past a short simulated tool timeout still records, because kit run waits for it', () => {
+  const { dir, id } = reviewedProject();
+  const toolTimeoutMs = 500; // the Bash tool's limit, scaled down: a judge started in a cycle's Bash call dies there
+  const t0 = Date.now();
+  const r = kitRun(dir, [], { FAKE_SLEEP_MS: String(toolTimeoutMs * 3) });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(Date.now() - t0 >= toolTimeoutMs * 3, 'kit run waited for the whole round');
+  assert.equal(verdicts(dir, 'product').at(-1)?.bet, id);
+});
+
+test('(iii) a judge that fails is told as a failed run: headless runs stop, the owner is told, exit non-zero, no cycle', () => {
+  const { dir, kit, id } = reviewedProject();
+  const r = kitRun(dir, [], { FAKE_JUDGE: 'fail-exit' });
+  const out = r.stdout + r.stderr;
+  assert.notEqual(r.status, 0, out);
+  assert.match(out, new RegExp(`^stopped: the product judge failed on ${id}: Chrome would not start; no verdict$`, 'm'));
+  assert.match(out, new RegExp(`^told the owner \\(desktop\\): Headless runs stopped: node cycle\\.cjs failed: the product judge failed on ${id}: Chrome would not start; no verdict\\.`, 'm'));
+  assert.equal(verdicts(dir, 'product').length, 0);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+  assert.match(kit('brief'), /^Loop is stopped: node cycle\.cjs failed: the product judge failed on/m);
+});
+
+test('(iv) kit run --dry-run says it would judge, and judges nothing', () => {
+  const { dir, id } = reviewedProject();
+  const r = kitRun(dir, ['--dry-run']);
+  const out = r.stdout + r.stderr;
+  assert.equal(r.status, 0, out);
+  assert.match(out, new RegExp(`^dry run: would judge ${id} first \\(kit judge run ${id} --kind product, in its own process\\), and start no cycle$`, 'm'));
+  assert.equal(verdicts(dir, 'product').length, 0, 'nothing judged');
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+});
+
+test('(v) a cycle still runs with Bash(./kit judge record *) disallowed, and its agenda row is a wait while kit run judges', () => {
+  const { dir, id } = reviewedProject();
+  const row = JSON.parse(execFileSync(process.execPath, [CLI, 'agenda', '--loop', 'make', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, KIT_ROOT: dir, KIT_RUN: '1' } })).rows[0];
+  assert.equal(row.cmd, 'log the cycle as quiet: kit run judges it before the next cycle', 'inside a cycle: a wait, which stuck skips');
+  assert.equal(row.judge, id);
+  // a project on the default (claude) driver: the cycle's command, as dry-run prints it without starting it
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-hjudge-plain-'));
+  fs.mkdirSync(path.join(plain, 'team'), { recursive: true });
+  fs.writeFileSync(path.join(plain, 'team/config.json'), JSON.stringify({ name: 'p', budget: { perCycleUsd: 2, perDayUsd: 1000 } }));
+  const r = kitRun(plain, ['--dry-run']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const denied = r.stdout.match(/"--disallowedTools" "([^"]*)"/)?.[1] || '';
+  assert.ok(denied.split(',').includes('Bash(./kit judge record *)'), r.stdout);
+});

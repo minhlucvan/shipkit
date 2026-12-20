@@ -18,6 +18,7 @@ import * as judge from './lib/judge.mjs';
 import * as kickoff from './lib/kickoff.mjs';
 import * as ledger from './lib/ledger.mjs';
 import * as outbox from './lib/outbox.mjs';
+import * as progress from './lib/progress.mjs';
 import * as repos from './lib/repos.mjs';
 import * as runner from './lib/run.mjs';
 import * as sessions from './lib/sessions.mjs';
@@ -85,6 +86,7 @@ const HELP = `kit: the project's autonomous team kit
 
   kit check [--repo R] [--static] [--json]    the team folder and each repo: boundaries, purity, size, links, commands
   kit check --ratchet | --adopt [--repo R]    lower the debt baseline | record it once for a linked repo's code
+  kit test --repo R                           run the repo's declared test command (team/rules/R.json), nothing else
   kit floor [B|BASE] [--repo R] [--json]      nothing lowered since a bet's bases (or BASE): tests, assertions, silencers, rules
   kit skill new NAME --description "Use when ..."   a project skill from the template, within the cap
   kit agent [new NAME --description "Use when ..." [--tools A,B]]   the project's specialists (.claude/agents/), designed by the lead
@@ -218,7 +220,8 @@ async function main() {
     case 'loop': {
       if (sub === 'log') {
         const done = typeof f.done === 'string' ? f.done.split(',').map((x) => x.trim()).filter(Boolean) : [];
-        ledger.logCycle({ note: f.note === true ? '' : f.note, done, next: typeof f.next === 'string' ? f.next : '', loop: str(f.loop) || 'make', top: (() => { try { return agenda.build({ loop: str(f.loop) || 'make' }).rows[0]; } catch {} })() });
+        const loop = str(f.loop) || 'make';
+        ledger.logCycle({ note: f.note === true ? '' : f.note, done, next: typeof f.next === 'string' ? f.next : '', loop, top: (() => { try { return agenda.build({ loop }).rows[0]; } catch {} })(), ...progress.tick(loop) });
         const told = (await import('./lib/packs.mjs')).refresh();
         return console.log(`cycle logged${told.length ? `\ntold the owner (desktop): ${told.join(' | ')}` : ''}`);
       }
@@ -245,9 +248,9 @@ async function main() {
       const r = check.render(s, cmds);
       if (f.json) print({ ...s, commands: cmds, ok: r.ok }, true);
       else console.log(r.text);
-      process.exitCode = r.ok ? 0 : 1;
-      return;
+      return void (process.exitCode = r.ok ? 0 : 1);
     }
+    case 'test': return void (process.exitCode = check.runTests(pos.slice(1), f)); // --repo R, and nothing else
     case 'floor': {
       // a bet id: its bases; --repo R [BASE]: one repo; else the team folder and every repo since BASE (HEAD)
       const bet = /^B-/.test(sub || '') ? bets.get(sub) : null;
@@ -255,8 +258,7 @@ async function main() {
       const r = floor.scan(bases);
       if (f.json) print(r, true);
       else console.log(floor.render(r));
-      process.exitCode = r.ok === true ? 0 : r.ok === null ? 2 : 1;
-      return;
+      return void (process.exitCode = r.ok === true ? 0 : r.ok === null ? 2 : 1);
     }
     case 'agent': {
       if (sub === 'adopt') return console.log(`installed ${grow.adopt('agent', rest[0], str(f.from))}`);
@@ -492,6 +494,12 @@ async function main() {
       return;
     }
     case 'run': {
+      const bad = runner.badArgs(f, [sub, ...rest]);
+      if (bad || f.help) {
+        console.log([bad, runner.USAGE].filter(Boolean).join('\n'));
+        process.exitCode = bad ? 2 : 0;
+        return;
+      }
       const many = num(f.cycles) > 1;
       const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) })];
       const out = runner.report(rs, { many });

@@ -339,6 +339,12 @@ export function card(b) {
   return lines.join('\n');
 }
 
+/** How a bet's product gets judged from here. An unattended cycle (kit run) may not run `kit judge record`, and a
+ * judge started in its Bash call dies at the tool's timeout: kit run judges it itself between cycles, so inside a
+ * cycle the row is a wait (stuck skips it). An open session plays it with a fresh subagent and its browser. */
+export const howToJudge = (id) =>
+  process.env.KIT_RUN ? 'log the cycle as quiet: kit run judges it before the next cycle' : `./kit judge start ${id} --kind product, then give its prompt word for word to a fresh subagent (Agent tool)`;
+
 /** Agenda rows for bets. */
 export function tasks() {
   const c = config();
@@ -358,7 +364,6 @@ export function tasks() {
     researched: '/design',
     designed: '/build (starts it)',
     building: '/build, then ./kit check and ./kit judge run --kind code',
-    reviewed: './kit judge run --kind product',
     judged: './kit deliver',
   };
   for (const b of active.filter((x) => IN_PROGRESS.includes(x.stage))) {
@@ -366,7 +371,7 @@ export function tasks() {
       rows.push({ p: 8, kind: 'waiting', what: `${b.id} is with the owner to try`, why: 'delivered; their verdict comes back as P1 feedback', cmd: 'nothing: work the next bet' });
       continue;
     }
-    rows.push({ p: 2, kind: 'bet', what: `${b.id} ${b.stage}: ${b.title}`, why: 'finish the bet in progress before starting another', cmd: `${step[b.stage]} ${b.id}` });
+    rows.push({ p: 2, kind: 'bet', what: `${b.id} ${b.stage}: ${b.title}`, why: 'finish the bet in progress before starting another', cmd: b.stage === 'reviewed' ? howToJudge(b.id) : `${step[b.stage]} ${b.id}` });
   }
   const next = active.find((b) => !IN_PROGRESS.includes(b.stage));
   if (next) rows.push({ p: 2, kind: 'bet', what: `${next.id} ${next.stage}: ${next.title} (${next.size || 'M'}, score ${next.score ?? 'not scored'})`, why: 'the highest-ranked bet not yet in progress', cmd: next.size === 'S' && next.stage !== 'designed' ? `score it, set --journey --ui --done-when, advance it, then /build ${next.id}` : `${step[next.stage]} ${next.id}` });

@@ -62,14 +62,21 @@ export function build({ loop = '' } = {}) {
     const played = judge.latest(b.id, 'product');
     const head = judge.codeState();
     const paused = judge.paused(b.id);
-    if (paused) rows.push({ p: 2, kind: 'play', loop: 'play', what: `${b.id}: round ${paused.token} was interrupted on this build`, why: 'finish it rather than play it again from the start', cmd: `./kit judge start ${b.id} --kind product (resumes it: the brief says what is saved)` });
-    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });
-    const r = judge.rounds(b.id);
+    // `judge`: a product round kit run starts itself between cycles (B-20261220-18)
+    if (paused) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: round ${paused.token} was interrupted on this build`, why: 'finish it rather than play it again from the start', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product (resumes it: the brief says what is saved)` });
+    else if (apps().length && (!played || (played.head && played.head !== head))) rows.push({ p: 2, kind: 'play', loop: 'play', judge: b.id, what: `${b.id}: ${played ? 'the build changed since the last round' : 'not played yet'}`, why: 'every build is played and scored before anyone calls it done', cmd: process.env.KIT_RUN ? bets.howToJudge(b.id) : `./kit judge start ${b.id} --kind product, then play it (a fresh subagent, unless the lead said to play it yourself)` });    const r = judge.rounds(b.id);
     const last = r.rounds.at(-1);
     if (r.stuck) rows.push({ p: 1, kind: 'quality', what: `${b.id} quality is stuck: three play rounds and ${last.weakest} is still ${last.min} (bar ${r.bar})`, why: 'polishing the same approach again will not lift it', cmd: `change the approach for ${last.weakest} (stack, art, design), or ask the owner for a direction: ./kit judge rounds ${b.id}` });
     else if (last && last.verdict !== 'pass') rows.push({ p: 2, kind: 'quality', what: `${b.id} plays below the bar: ${Object.entries(last.scores).filter(([, v]) => v < r.bar).map(([k, v]) => `${k} ${v}`).join(', ')} (bar ${r.bar})`, why: 'the play loop scored it; the owner only sees work at the bar', cmd: `/build ${b.id}: fix what the player listed, worst first (./kit judge list ${b.id}), then play it again` });
   }
   rows.push(...outbox.tasks(), ...inbox.tasks(), ...bets.tasks(), ...vault.tasks().filter((r) => r.p > 0));
+  // a reviewed bet with no product verdict on this build needs a round (kit run starts it); with one, it advances
+  for (const b of bets.all().filter((x) => x.stage === 'reviewed')) {
+    const row = rows.find((r) => r.kind === 'bet' && r.what.startsWith(`${b.id} reviewed:`));
+    const v = judge.latest(b.id, 'product');
+    if (row && (!v || (v.head && v.head !== judge.codeState()))) row.judge = b.id;
+    else if (row) row.cmd = `./kit bet advance ${b.id} (its product verdict is in on this build; a fail goes back with ./kit bet rework)`;
+  }
   const since = ledger.daysSinceDone('weekly');
   if (since >= c.weeklyReviewDays && ledger.cycles().length > 0) {
     rows.push({ p: 3, kind: 'weekly', what: 'weekly brief and improvement pass', why: Number.isFinite(since) ? `last one ${since} days ago` : 'never run', cmd: './kit brief, then propose one process change at most (outbox if it touches a protected rule)' });
@@ -96,6 +103,12 @@ export function build({ loop = '' } = {}) {
 }
 
 export { protectedEdits };
+
+/** End each stuck episode whose row has left its loop's agenda: the cause was fixed (ledger.stuck remembers it).
+ * kit run and the brief call it, so the owner's view clears without a run. */
+export function settleStuck() {
+  for (const loop of ledger.LOOPS) if (ledger.stuck({ loop })) ledger.stuck({ loop, rows: build({ loop }).rows });
+}
 
 export function render(a) {
   const out = [];

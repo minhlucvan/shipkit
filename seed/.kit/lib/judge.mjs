@@ -86,6 +86,7 @@ export function paused(bet, kind = 'product') {
 }
 
 export async function start(bet, { kind, fresh = false }) {
+  if (process.env.KIT_RUN) throw new Error(`under kit run a subagent cannot record a verdict: run ./kit judge run ${bet} --kind ${kind || 'product'}, which starts the judge in its own process`);
   const b = bets.get(bet);
   if (!KINDS.includes(kind)) throw new Error(`--kind must be ${KINDS.join(' or ')}`);
   if (!bets.IN_PROGRESS.includes(b.stage)) throw new Error(`${bet} is ${b.stage}: only a bet in progress is judged`);
