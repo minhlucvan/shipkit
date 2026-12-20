@@ -93,9 +93,9 @@ const HELP = `kit: the project's autonomous team kit
   kit skill|agent adopt NAME --from FILE        install a skill or specialist the team wrote elsewhere (.claude/ is guarded)
   kit tool [NAME ARGS...]                     list the project's tools, or run team/tools/NAME.mjs|.py
   kit friction [--json]                       the folder against its caps (exit 1 when over)
-  kit run [--cycles N] [--dry-run] [--budget USD]   unattended cycles (each billed and logged) until nothing is left to do`;
+  kit run [--cycles N] [--dry-run] [--budget USD] [--retry]   unattended cycles (each billed and logged) until nothing is left to do`;
 
-const BOOL = new Set(['notify', 'fresh', 'json', 'all', 'dryRun', 'viaChat', 'human', 'static', 'ratchet', 'adopt', 'help', 'scorecard', 'render', 'mjs']);
+const BOOL = new Set(['notify', 'fresh', 'json', 'all', 'dryRun', 'viaChat', 'human', 'static', 'ratchet', 'adopt', 'help', 'scorecard', 'render', 'mjs', 'retry']);
 
 function parse(argv) {
   const pos = [];
@@ -504,7 +504,7 @@ async function main() {
         return;
       }
       const many = num(f.cycles) > 1 && !f.dryRun;
-      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget), cycles: num(f.cycles) })];
+      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), retry: Boolean(f.retry), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget), cycles: num(f.cycles), retry: Boolean(f.retry) })];
       const out = runner.report(rs, { many });
       console.log(out.text);
       process.exitCode = out.code;
