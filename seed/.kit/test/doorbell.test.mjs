@@ -554,7 +554,13 @@ test('a fresh portal leads with the kickoff interview, and never says the team i
     assert.ok(start > 0 && start < html.indexOf('id="turn"'), 'the interview comes first');
     assert.match(html, /<div class="card ask" id="start"><b>Start here: tell the team what you want\.<\/b> Run <code>\/ask kickoff<\/code> in Claude Code in this folder: one sitting, about 15 minutes, one question at a time\. Nothing is researched or built before it\.<\/div>/);
     assert.doesNotMatch(html, /the team is working/, 'no loop has ever ticked');
-    assert.match(html, /<p class="mute">Nothing waits for you\.<\/p>/);
+    assert.match(html, /<p class="mute">Nothing else waits for you: the team waits for your interview\.<\/p>/);
+    // I-20261220-60: a tick that only waited on the owner is not the team working
+    const { execFileSync } = await import('node:child_process');
+    execFileSync(process.execPath, [CLI, 'loop', 'log', '--note', 'waiting for the owner interview', '--done', 'quiet', '--next', 'the interview'], { encoding: 'utf8', env: { ...process.env, KIT_ROOT: fresh } });
+    const after = fs.readFileSync(packs.portal(), 'utf8');
+    assert.doesNotMatch(after, /the team is working/, 'a waiting tick');
+    assert.match(after, /<p class="mute">Nothing else waits for you: the team waits for your interview\.<\/p>/);
   } finally {
     process.env.KIT_ROOT = tmp;
   }
