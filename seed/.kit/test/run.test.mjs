@@ -51,3 +51,10 @@ test('a non-Claude model with no price says so, never silently at Claude prices'
   assert.match(r.note || '', /team\/config\.json "prices"/);
   assert.notEqual(r.usd, 0); // never logged as free: the reported figure stays, flagged by the note
 });
+
+test('a report with no per-model usage keeps the reported total and says so', async () => {
+  const { parseClaude } = await import('../lib/run.mjs');
+  const r = parseClaude('{"type":"result","subtype":"success","is_error":false,"total_cost_usd":1.67,"usage":{"input_tokens":1}}');
+  assert.equal(r.usd, 1.67);
+  assert.match(r.note || '', /no per-model usage in the run report: logged at the reported total, Claude prices/);
+});

@@ -33,8 +33,11 @@ before(() => {
 test('with one bet in progress, a make session is booked to that bet', async () => {
   const sessions = await import('../lib/sessions.mjs');
   scene('S1', [{ id: 'B-20261220-01', title: 'one', stage: 'building' }]);
+  // a project that prices only DeepSeek keeps the kit's Claude prices: "prices" merges key by key
+  put('team/config.json', JSON.stringify({ name: 's', prices: { 'deepseek-flash': [0.6, 2.4, 0.012, 0.6] } }));
   const [row] = sessions.sync();
-  assert.equal(row.usd, 4);
+  assert.equal(row.usd, 4, 'claude-opus-5-5 still priced at the default $4 per million input');
+  put('team/config.json', JSON.stringify({ name: 's' }));
   assert.equal(row.bet, 'B-20261220-01');
   assert.equal(row.stage, 'build');
 });
