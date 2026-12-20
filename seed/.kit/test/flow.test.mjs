@@ -256,7 +256,9 @@ process.exit(r.status);`);
     } finally {
       delete process.env.KIT_RUN;
     }
-    assert.match(row.cmd, new RegExp(`^\\./kit judge run ${b.id} --kind product`));
+    // B-20261220-18: kit run judges it itself between cycles, so inside a cycle the row is a wait (stuck skips it)
+    assert.equal(row.cmd, 'log the cycle as quiet: kit run judges it before the next cycle');
+    assert.equal(row.judge, b.id);
     const open = agenda.build().rows.find((r) => r.kind === 'bet' && r.what.startsWith(b.id));
     assert.match(open.cmd, new RegExp(`\\./kit judge start ${b.id} --kind product[\\s\\S]*fresh subagent`));
     // headless, end to end: kit judge run starts the judge's own process, which records, and the parent confirms it
