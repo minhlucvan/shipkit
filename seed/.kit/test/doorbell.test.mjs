@@ -129,15 +129,38 @@ test('no timer and no background process: the bell rings in its caller, or not a
   }
   const bell = await import('../lib/doorbell.mjs');
   for (const gone of ['arm', 'waiter', 'later']) assert.equal(bell[gone], undefined, gone);
+  assert.doesNotMatch(fs.readFileSync(new URL('../lib/run.mjs', import.meta.url), 'utf8'), /console\./, 'run.mjs returns the lines; the command prints them');
 });
 
-test('a P0 stop rings at once, once', async () => {
+test('an old notified.json, a plain list of ids, still reads', async () => {
   const bell = await import('../lib/doorbell.mjs');
-  const stop = { why: 'team/config.json has an uncommitted edit', next: 'It starts again when you commit or revert it.', key: 'protected' };
-  const lines = bell.bell({ items: [], dir: '.kit/state/portal', stop });
-  assert.equal(lines[0], 'The team stopped: team/config.json has an uncommitted edit. It starts again when you commit or revert it.');
-  assert.match(lines[1], /\(lands on #banner\)$/);
-  assert.deepEqual(bell.bell({ items: [], dir: '.kit/state/portal', stop }), [], 'once');
+  put('.kit/state/notified.json', JSON.stringify(['R-OLD']));
+  assert.deepEqual(bell.bell({ items: [item('R-OLD', 'release', 'Told before the doorbell')], dir: '.kit/state/portal' }), []);
+  assert.equal(bell.bell({ items: [item('R-OLD', 'release', 'Told before'), item('R-NEW', 'release', 'Split a bill')], dir: '.kit/state/portal' })[0], 'Ready to try: Split a bill. The judge played it first.');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, '.kit/state/notified.json'), 'utf8')).rung, ['R-OLD', 'R-NEW']);
+});
+
+test('a protected-file stop rings at once, once per file, and the portal draws its banner', async () => {
+  const packs = await import('../lib/packs.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: tmp, stdio: 'ignore' });
+  put('product/vision.md', '# Vision\n');
+  git('init', '-q');
+  git('add', 'team/config.json', 'product/vision.md');
+  git('commit', '-q', '-m', 'owner');
+  try {
+    put('team/config.json', JSON.stringify({ name: 'd', budget: { perCycleUsd: 2, perDayUsd: 5 }, edited: true }));
+    const lines = packs.notify();
+    assert.equal(lines[0], 'The team stopped: team/config.json has an uncommitted edit. It starts again when you commit or revert it.');
+    assert.match(lines[1], /bell-banner\.html  \(lands on #banner\)$/);
+    assert.match(fs.readFileSync(packs.portal(), 'utf8'), /<div class="card stop" id="banner"><b>The team has stopped:<\/b> team\/config\.json has an uncommitted edit\. It starts again when you commit or revert it\.<\/div>/);
+    assert.deepEqual(packs.notify(), [], 'once');
+    put('product/vision.md', '# Vision, edited\n');
+    assert.equal(packs.notify()[0], 'The team stopped: product/vision.md has an uncommitted edit. It starts again when you commit or revert it.', 'a second file the same day rings');
+  } finally {
+    fs.rmSync(path.join(tmp, '.git'), { recursive: true, force: true });
+  }
+  assert.doesNotMatch(fs.readFileSync(packs.portal(), 'utf8'), /id="banner"/, 'no stop, no banner');
 });
 
 // Notifications on: lift the test switches for one call.
