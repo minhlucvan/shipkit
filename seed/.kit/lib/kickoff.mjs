@@ -57,7 +57,8 @@ const request = () => outbox.all().filter((r) => r.kind === 'kickoff').sort((a, 
 /** Whether the team may build: the owner signed the kickoff off, or the project predates the kickoff. */
 export function signedOff(bets = []) {
   if (config().kickoff === false || !fs.existsSync(file(BRIEF))) return true;
-  if (['approved', 'answered'].includes(request()?.status)) return true;
+  // the owner's decision, not the request's status: closing an approved request (`outbox done`) is not a rework
+  if (['approved', 'answered'].includes(request()?.decision)) return true;
   return bets.some((b) => (b.history || []).some((h) => h.stage === 'building'));
 }
 
@@ -65,7 +66,7 @@ export function signedOff(bets = []) {
 export function status(bets = []) {
   const r = request();
   const phases = PHASES.map((ph) => ({ ...ph, problem: problem(ph) }));
-  const signoff = signedOff(bets) ? 'signed off' : r ? `${r.id} ${r.status === 'open' ? 'is with the owner' : `came back ${r.status}: rework the proposal with their words`}` : 'not filed';
+  const signoff = signedOff(bets) ? 'signed off' : r ? `${r.id} ${r.decision ? `came back ${r.decision}: rework the proposal with their words` : r.status === 'open' ? 'is with the owner' : `was closed (${r.status}) without the owner's decision: file it again`}` : 'not filed';
   return { phases, signoff, done: signoff === 'signed off', request: r };
 }
 
@@ -88,6 +89,6 @@ export function tasks(bets = []) {
   }
   const ready = !open.some((x) => x.key !== 'proposal');
   if (ready && !s.request) rows.push(row({ ...PHASES.at(-1), problem: problem(PHASES.at(-1)) || 'ready to file for the owner' }));
-  if (s.request?.status === 'denied') rows.push({ p: 1, kind: 'kickoff', loop: 'lead', what: `kickoff: the owner sent the proposal back (${s.request.id})`, why: 'their words are the brief for the next proposal', cmd: `./kit outbox show ${s.request.id}; rework the directions, architecture or team with their words, then file it again` });
+  if (s.request?.decision === 'denied') rows.push({ p: 1, kind: 'kickoff', loop: 'lead', what: `kickoff: the owner sent the proposal back (${s.request.id})`, why: 'their words are the brief for the next proposal', cmd: `./kit outbox show ${s.request.id}; rework the directions, architecture or team with their words, then file it again` });
   return rows;
 }
