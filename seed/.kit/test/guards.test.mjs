@@ -523,6 +523,23 @@ test('a session that never ran ./kit role is refused --via-chat and --quote; one
   assert.equal(call('S-asks', cmd).status, 0, 'a registered ask session relays');
 });
 
+// I-20261220-79: a raised budget in team/config.json ends a budget-caused stuck episode as the owner's word, because no
+// agent can write that file: the guard refuses it in any session, and a cycle's driver has no Edit on it
+test('no agent can change team/config.json: the guard refuses a write, an edit and a shell write; a cycle has no Edit on it', async () => {
+  const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
+  const call = (tool_name, tool_input, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: 'C-1', tool_name, tool_input }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });
+  const cfg = path.join(tmp, 'team/config.json');
+  for (const env of [{}, { KIT_RUN: '1' }]) {
+    for (const [tool, input] of [['Write', { file_path: cfg, content: '{"budget":{"perDayUsd":500}}' }], ['Edit', { file_path: cfg, old_string: '5', new_string: '500' }], ['Bash', { command: 'echo \'{"budget":{"perDayUsd":500}}\' > team/config.json' }], ['Bash', { command: 'sed -i "" s/5/500/ team/config.json' }]]) {
+      const r = call(tool, input, env);
+      assert.equal(r.status, 2, `${tool} ${JSON.stringify(input)} ${JSON.stringify(env)}`);
+      assert.match(r.stderr, /refused by the kit guard: .*(team\/config\.json|kit's state)/);
+    }
+  }
+  const { config } = await lib('store');
+  assert.ok(config().agent.disallowedTools.includes('Edit(/team/config.json)'), 'a kit run cycle has no Edit on the config, whatever the project adds');
+});
+
 test('a make, play or lead session cannot make itself ask, nor can a cycle; nobody edits the roles file', () => {
   const hook = path.join(SEED, '.kit', 'hooks', 'guard.mjs');
   const call = (session, tool_name, tool_input, env = {}) => spawnSync('node', [hook], { input: JSON.stringify({ session_id: session, tool_name, tool_input }), encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: tmp, KIT_RUN: '', KIT_WORKER: '', ...env } });

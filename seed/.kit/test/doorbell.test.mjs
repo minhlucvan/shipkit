@@ -986,6 +986,65 @@ test('an ordinary cost note is no budget stop: no stale-stop flag', async () => 
   }
 });
 
+// I-20261220-79: idle cycles stuck on a budget stop; the owner raised the day budget in team/config.json, and kit run
+// still refused every cycle. A raise there is the owner's word (no agent can write the file), for that cause only.
+async function stuckOn(notes) {
+  const { spawnSync } = await import('node:child_process');
+  const p = await newProject({ bet: true });
+  const cfg = path.join(p.dir, 'team/config.json');
+  const budget = (perDayUsd) => fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), budget: { perCycleUsd: 2, perDayUsd } }));
+  budget(5);
+  for (const [note, next] of notes) p.kit('loop', 'log', '--note', note, '--done', 'quiet', '--next', next);
+  const run = () => spawnSync(process.execPath, [CLI, 'run'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, KIT_ROOT: p.dir } });
+  return { ...p, budget, run };
+}
+const BUDGET_NOTES = [
+  ['Stopped: the daily budget is spent ($5.02 of $5.00).', 'Next day: the budget is spent; start the split bet tomorrow.'],
+  ['Stopped again: the daily budget is spent ($5.02 of $5.00).', 'Next day: the budget is spent; start the split bet tomorrow.'],
+];
+const stuckOnBet = /^Loop make is stuck: 2 cycles in a row could not move "B-\d{8}-\d\d idea: Split a bill/m;
+
+test('a stuck episode caused by a budget stop says to raise the budget, and ends once the owner raises it: kit run starts a cycle', async () => {
+  const { dir, kit, budget, run } = await stuckOn(BUDGET_NOTES);
+  const brief = kit('brief');
+  assert.match(brief, stuckOnBet);
+  assert.match(brief, /raise the budget in team\/config\.json/, brief);
+  const refused = run();
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stdout, /^stopped: the team is stuck: .*raise the budget in team\/config\.json/m, refused.stdout);
+  assert.doesNotMatch(refused.stdout, /Tell the team what to do in \/ask/);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+  budget(50); // the owner raises the day budget
+  assert.doesNotMatch(kit('brief'), /stuck/);
+  const ok = run();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'ran')), 'a cycle started');
+});
+
+test('a stuck episode with another cause is not ended by a budget raise, and still points at /ask', async () => {
+  const { dir, kit, budget, run } = await stuckOn([
+    ['Could not start the split bet: the tests are red.', 'Fix the red tests first.'],
+    ['Still could not start the split bet: the tests are red.', 'Fix the red tests first.'],
+  ]);
+  assert.match(kit('brief'), stuckOnBet);
+  budget(50);
+  const brief = kit('brief');
+  assert.match(brief, stuckOnBet, 'a raise is not the owner\'s word on this');
+  assert.doesNotMatch(brief, /raise the budget/);
+  const r = run();
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout, /^stopped: the team is stuck: /m);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran')));
+});
+
+test('a budget-caused episode is not ended by a budget that was not raised', async () => {
+  const { kit, budget } = await stuckOn(BUDGET_NOTES);
+  budget(5); // rewritten, same figure
+  assert.match(kit('brief'), stuckOnBet);
+  budget(4); // lowered
+  assert.match(kit('brief'), stuckOnBet);
+});
+
 test('kit loop log logs the cycle even when the agenda cannot be built, without its top row', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = tempDir('kit-noagenda-');
