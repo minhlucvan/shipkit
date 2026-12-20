@@ -501,8 +501,8 @@ async function main() {
         process.exitCode = bad ? 2 : 0;
         return;
       }
-      const many = num(f.cycles) > 1;
-      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget) })];
+      const many = num(f.cycles) > 1 && !f.dryRun;
+      const rs = many ? await runner.runMany({ cycles: num(f.cycles), budget: num(f.budget), onCycle: (r, i) => console.log(runner.cycleLines(r, i)) }) : [await runner.run({ dryRun: Boolean(f.dryRun), budget: num(f.budget), cycles: num(f.cycles) })];
       const out = runner.report(rs, { many });
       console.log(out.text);
       process.exitCode = out.code;
